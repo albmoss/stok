@@ -285,9 +285,13 @@ def get_settings_payload(
     env_path: Path,
     settings: Settings | None = None,
 ) -> dict:
+    from . import ksef
+
     cfg = settings or get_settings()
     active_provider, active_model = llm_providers.resolve_provider(cfg)
     db_size_kb = int(round(db_path.stat().st_size / 1024)) if db_path.is_file() else 0
+    offline_row = conn.execute("SELECT COUNT(*) AS cnt FROM invoices WHERE ksef_status = 'offline24'").fetchone()
+    offline_pending = int(offline_row["cnt"] or 0) if offline_row else 0
 
     return {
         "llm_provider": cfg.llm_provider,
@@ -324,6 +328,8 @@ def get_settings_payload(
             "has_token": bool(cfg.ksef_token),
             "masked_token": mask_key(cfg.ksef_token),
             "api_url": KSEF_ENV_URLS.get(cfg.ksef_env, KSEF_ENV_URLS["test"]),
+            "offline_cert": ksef.offline_certificate_status(cfg),
+            "offline_pending_count": offline_pending,
         },
         "integrations": {
             "smtp_configured": bool(cfg.smtp_host),

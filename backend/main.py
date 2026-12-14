@@ -9,9 +9,11 @@ from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from . import accounting, categorizer, db, forecast, ksef, llm_providers, normalizer, outbox, pos_connector, queries, samples, scanner, settings_store, vat_whitelist
+from . import accounting, categorizer, db, external_api, forecast, ksef, llm_providers, normalizer, outbox, pos_connector, queries, samples, scanner, settings_store, vat_whitelist
 from .config import DEFAULT_ENV_PATH, FRONTEND_DIR, get_settings, resolve_env_path
 from .schemas import (
+    ApiKeyCreate,
+    ApiKeyUpdate,
     AutoCategorizeRequest,
     BulkCategoryRequest,
     CategoryCreate,
@@ -29,6 +31,7 @@ from .schemas import (
     OrderCreate,
     OrderStatusPatch,
     OrderUpdate,
+    PosWebhookBatchIn,
     PosWebhookReceiptIn,
     ProductCreate,
     ProductSupplierIn,
@@ -486,6 +489,20 @@ def pos_register_webhook(register_id: int, body: PosWebhookReceiptIn, request: R
     return out
 
 
+@api.post("/pos/registers/{register_id}/sync-batch")
+def pos_register_sync_batch(register_id: int, body: PosWebhookBatchIn, request: Request, conn=Conn):
+    row = conn.execute("SELECT id, shop_id, webhook_token FROM pos_registers WHERE id = ?", (register_id,)).fetchone()
+    if row is None:
+        raise db.NotFoundError(f"Kasa {register_id} nie istnieje")
+    expected = (row["webhook_token"] or "").strip()
+    supplied = (request.headers.get("x-pos-token") or request.query_params.get("token") or "").strip()
+    if expected and supplied != expected:
+        return JSONResponse(status_code=401, content={"detail": "Nieprawidłowy token webhooka kasy (X-POS-Token)"})
+    out = pos_connector.ingest_webhook_batch(conn, register_id, [r.model_dump() for r in body.receipts])
+    _wake_outbox(request)
+    return out
+
+
 @api.get("/pos/plu-export")
 def pos_plu_export(
     format: Literal["posnet_csv", "novitus_xml", "subiekt_kasiarz_csv"] = "posnet_csv",
@@ -697,7 +714,89 @@ def vat_check_account(
 @api.get("/ksef/status")
 def ksef_status(check_live: bool = False):
     client = ksef.KsefClient()
-    return client.get_status(check_live=check_live)
+    out = client.get_status(check_live=check_live)
+    out["offline_cert"] = ksef.offline_certificate_status()
+    return out
+
+
+@api.get("/ksef/offline-queue")
+def ksef_offline_queue(conn=Conn):
+    return ksef.list_offline_queue(conn, selected(conn))
+
+
+@api.post("/ksef/retry-offline")
+def ksef_retry_offline(request: Request, conn=Conn):
+    res = ksef.retry_offline_queue(conn, selected(conn))
+    _wake_outbox(request)
+    return res
+
+
+@api.post("/ksef/offline-cert/generate-test")
+def ksef_generate_test_offline_cert(request: Request, conn=Conn):
+    cfg = get_settings()
+    shop = queries.shop_dict(conn, active(conn))
+    nip = cfg.ksef_nip or shop.get("nip") or "5260250274"
+    dest_dir = request.app.state.db_path.parent / "certs"
+    bundle = ksef.generate_test_offline_certificate(nip, dest_dir=dest_dir)
+    settings_store.update_env_file(
+        request.app.state.env_path,
+        {
+            "STOK_KSEF_OFFLINE_CERT_PATH": bundle["cert_path"],
+            "STOK_KSEF_OFFLINE_KEY_PATH": bundle["key_path"],
+            "STOK_KSEF_OFFLINE_CERT_SERIAL": bundle["serial"],
+        },
+        clear_keys=["STOK_KSEF_OFFLINE_KEY_PASSWORD"],
+    )
+    return {
+        "ok": True,
+        "offline_cert": ksef.offline_certificate_status(),
+    }
+
+
+@api.post("/ksef/offline-cert/upload")
+async def ksef_upload_offline_cert(request: Request):
+    form = await request.form()
+    cert_upload = form.get("cert_file")
+    key_upload = form.get("key_file")
+    if cert_upload is None or not hasattr(cert_upload, "read"):
+        raise db.InputError("Brak pliku certyfikatu PEM (cert_file)")
+    if key_upload is None or not hasattr(key_upload, "read"):
+        raise db.InputError("Brak pliku klucza prywatnego PEM (key_file)")
+    cert_bytes = await cert_upload.read()
+    key_bytes = await key_upload.read()
+    password = str(form.get("password") or "")
+    dest_dir = request.app.state.db_path.parent / "certs"
+    bundle = ksef.save_uploaded_offline_certificate(cert_bytes, key_bytes, password=password, dest_dir=dest_dir)
+    updates = {
+        "STOK_KSEF_OFFLINE_CERT_PATH": bundle["cert_path"],
+        "STOK_KSEF_OFFLINE_KEY_PATH": bundle["key_path"],
+        "STOK_KSEF_OFFLINE_CERT_SERIAL": bundle["serial"],
+    }
+    clear_keys: list[str] = []
+    if password:
+        updates["STOK_KSEF_OFFLINE_KEY_PASSWORD"] = password
+    else:
+        clear_keys.append("STOK_KSEF_OFFLINE_KEY_PASSWORD")
+    settings_store.update_env_file(request.app.state.env_path, updates, clear_keys=clear_keys)
+    return {
+        "ok": True,
+        "offline_cert": ksef.offline_certificate_status(),
+    }
+
+
+@api.delete("/ksef/offline-cert")
+def ksef_delete_offline_cert(request: Request):
+    settings_store.update_env_file(
+        request.app.state.env_path,
+        {},
+        clear_keys=[
+            "STOK_KSEF_OFFLINE_CERT_PATH",
+            "STOK_KSEF_OFFLINE_KEY_PATH",
+            "STOK_KSEF_OFFLINE_KEY_PASSWORD",
+            "STOK_KSEF_OFFLINE_CERT_SERIAL",
+        ],
+    )
+    return {"ok": True, "offline_cert": ksef.offline_certificate_status()}
 
 
 @api.post("/ksef/test-connection")
@@ -927,6 +1026,58 @@ async def test_settings_llm(body: TestLlmRequest | None = None):
     return await run_in_threadpool(llm_providers.test_connection, None, provider)
 
 
+@api.get("/api-keys")
+def get_api_keys(conn=Conn):
+    return {
+        "status": external_api.external_api_status(),
+        "items": db.list_api_keys(conn),
+        "shops": queries.list_shops(conn)["shops"],
+    }
+
+
+@api.post("/api-keys", status_code=201)
+def create_api_key_route(body: ApiKeyCreate, conn=Conn):
+    raw_key, prefix, key_hash = external_api.generate_api_key()
+    item = db.create_api_key(
+        conn,
+        name=body.name,
+        key_prefix=prefix,
+        key_hash=key_hash,
+        scopes=list(body.scopes),
+        shop_id=body.shop_id,
+    )
+    return {
+        "item": item,
+        "secret_key": raw_key,
+        "status": external_api.external_api_status(),
+    }
+
+
+@api.patch("/api-keys/{key_id}")
+def update_api_key_route(key_id: int, body: ApiKeyUpdate, conn=Conn):
+    item = db.update_api_key(
+        conn,
+        key_id,
+        name=body.name,
+        scopes=list(body.scopes) if body.scopes is not None else None,
+        shop_id=body.shop_id,
+        shop_id_set="shop_id" in body.model_fields_set,
+    )
+    return {"item": item}
+
+
+@api.post("/api-keys/{key_id}/revoke")
+def revoke_api_key_route(key_id: int, conn=Conn):
+    item = db.revoke_api_key(conn, key_id)
+    return {"item": item}
+
+
+@api.delete("/api-keys/{key_id}")
+def delete_api_key_route(key_id: int, conn=Conn):
+    db.delete_api_key(conn, key_id)
+    return {"deleted": True, "id": key_id}
+
+
 def _scan_document_sync(
     db_path: Path,
     filename: str,
@@ -1024,6 +1175,10 @@ def create_app(
         samples.ensure_seeded(conn)
     finally:
         conn.close()
+    try:
+        db.create_startup_backup(path)
+    except Exception:
+        pass
 
     worker = outbox.OutboxWorker(path, poll_seconds=settings.outbox_poll_seconds)
 
@@ -1046,6 +1201,7 @@ def create_app(
     app.add_exception_handler(normalizer.ImportFormatError, _error(400))
     app.add_exception_handler(sqlite3.IntegrityError, _error(409))
     app.include_router(api)
+    app.include_router(external_api.v1_router)
     _frontend_routes(app)
     return app
 

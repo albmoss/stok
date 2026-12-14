@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { navigateTo, isMultiShop, selectedShops } from '../store.js';
 import { REGISTER_STATUS, statusBadge as labelStatus } from '../labels.js';
 import { statusBadge, statusMeta, shopTag, shopNumBadge, pageHeader, supplierAvatar, emptyState, barChart7d, salesDayDrawer, productSearchPicker } from '../ui.js';
-import { openOrderModal, openConfirmOrderReceiveModal, openSaleModal, openReceiptModal, openScanDocumentModal } from '../modals.js';
+import { openOrderModal, openConfirmOrderReceiveModal, openSaleModal, openReceiptModal, openScanDocumentModal, openAccountingExportModal } from '../modals.js';
 
 const state = {
   showAllRefills: false,
@@ -115,11 +115,12 @@ export default {
     ];
 
     const quickShortcuts = [
-      { label: 'Sprzedaż', title: 'Nowa sprzedaż', ic: 'cart', tone: 'ok', run: () => openSaleModal() },
-      { label: 'Przyjęcie', title: 'Przyjęcie PZ', ic: 'inbox', tone: 'cyan', run: () => openReceiptModal() },
-      { label: 'Zamówienie', title: 'Nowe zamówienie', ic: 'clipboard', tone: 'violet', run: () => openOrderModal() },
-      { label: 'Skan', title: 'Skan dokumentu', ic: 'camera', tone: 'warn', run: () => openScanDocumentModal({ defaultKind: 'auto' }) },
-      { label: 'Import', title: 'Import z kasy lub pliku', ic: 'upload', tone: 'accent', run: () => navigateTo('import') }
+      { label: 'Sprzedaż', title: 'Nowa sprzedaż', ic: 'cart', run: () => openSaleModal() },
+      { label: 'Przyjęcie PZ', title: 'Przyjęcie towaru (PZ)', ic: 'inbox', run: () => openReceiptModal() },
+      { label: 'Zamówienie', title: 'Nowe zamówienie', ic: 'clipboard', run: () => openOrderModal() },
+      { label: 'Skan', title: 'Skan dokumentu', ic: 'camera', run: () => openScanDocumentModal({ defaultKind: 'auto' }) },
+      { label: 'Import', title: 'Import z kasy lub pliku', ic: 'upload', run: () => navigateTo('import') },
+      { label: 'Księgowość', title: 'Eksport dla księgowej', ic: 'fileText', run: () => openAccountingExportModal() }
     ];
 
     const quickCard = h(
@@ -142,7 +143,7 @@ export default {
               title: q.title,
               onclick: q.run
             },
-            h('span', { class: ['quick-tile-ic', `page-icon-${q.tone}`], 'aria-hidden': 'true' }, icon(q.ic, 16)),
+            h('span', { class: 'quick-tile-ic', 'aria-hidden': 'true' }, icon(q.ic, 18)),
             h('span', { class: 'quick-tile-label' }, q.label)
           )
         )
@@ -239,12 +240,21 @@ export default {
             const total = calcRowTotal();
             const zeroCount = activeItems.filter((it) => Number(it.stock_qty) <= 0).length;
             const critCount = Number(r.critical_count) || 0;
-            const contextParts = [
-              `${fmt.num(activeItems.length)} ${fmt.plural(activeItems.length, 'pozycja', 'pozycje', 'pozycji')}`,
-              zeroCount > 0 ? `${zeroCount} zero` : (critCount > 0 ? `${critCount} pilne` : null)
-            ].filter(Boolean).join(' · ');
-
-            badgeSlot.replaceChildren(zeroCount > 0 || critCount > 0 ? statusBadge('out', contextParts) : statusBadge('low', contextParts));
+            const statusChildren = [
+              h('span', null, `${fmt.num(activeItems.length)} poz.`)
+            ];
+            if (zeroCount > 0) {
+              statusChildren.push(
+                h('span', { class: 'quiet-sep' }, '·'),
+                h('strong', { class: 'quiet-crit' }, `${zeroCount} zero`)
+              );
+            } else if (critCount > 0) {
+              statusChildren.push(
+                h('span', { class: 'quiet-sep' }, '·'),
+                h('strong', { class: 'quiet-warn' }, `${critCount} pilne`)
+              );
+            }
+            badgeSlot.replaceChildren(h('span', { class: 'quiet-refill-status' }, statusChildren));
             priceEl.textContent = fmt.money(total);
 
             const minOrder = Number(r.min_order_pln) || 0;

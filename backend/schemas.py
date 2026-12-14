@@ -466,3 +466,29 @@ class TestLlmRequest(BaseModel):
 class ScanSampleRequest(BaseModel):
     doc_kind: Literal["invoice", "receipt", "order"] = "invoice"
     shop_id: int | None = None
+
+
+ApiKeyScope = Literal[
+    "read:stock",
+    "read:sales",
+    "read:orders",
+    "read:invoices",
+    "read:suppliers",
+    "write:pos",
+]
+
+
+class ApiKeyCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    scopes: list[ApiKeyScope] = Field(min_length=1)
+    shop_id: int | None = None
+
+
+class ApiKeyUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    scopes: list[ApiKeyScope] | None = Field(default=None, min_length=1)
+    shop_id: int | None = None
+
+
+class PosWebhookBatchIn(BaseModel):
+    receipts: list[PosWebhookReceiptIn] = Field(min_length=1, max_length=500)

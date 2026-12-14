@@ -237,6 +237,7 @@ export function openSettingsModal() {
 
   const handle = openModal({
     title: 'Ustawienia',
+    wide: true,
     body: bodyWrap,
     onClose: () => {
       settingsModalHandle = null;
@@ -4730,13 +4731,20 @@ export function openAccountingExportModal() {
 
 export function openKsefSendResultModal(res) {
   const qr = res?.qr || null;
-  const qrBox = qr?.qr_svg ? h('div', { class: 'ksef-qr-box' }) : null;
-  if (qrBox && qr?.qr_svg) {
-    qrBox.innerHTML = qr.qr_svg;
+  const qrWrap = qr?.qr_svg ? h('div', { class: 'ksef-qr-pair' }) : null;
+  if (qrWrap && qr?.qr_svg) {
+    const qr1 = h('div', { class: 'ksef-qr-box' });
+    qr1.innerHTML = qr.qr_svg;
+    qrWrap.append(qr1);
+    if (qr?.cert_signed && qr?.cert_qr_svg) {
+      const qr2 = h('div', { class: 'ksef-qr-box' });
+      qr2.innerHTML = qr.cert_qr_svg;
+      qrWrap.append(qr2);
+    }
   }
   const { close } = openModal({
     title: res?.mode === 'offline24' ? 'Faktura w trybie offline24 (KSeF)' : 'Wysyłka do KSeF 2.0',
-    small: true,
+    small: !qr?.cert_signed,
     body: h(
       'div',
       { class: 'view', style: { gap: '12px' } },
@@ -4744,16 +4752,26 @@ export function openKsefSendResultModal(res) {
         'div',
         { class: 'chip-group' },
         badge(res?.mode === 'offline24' ? 'Tryb offline24' : (res?.ok ? 'Wysłano do KSeF' : 'Wymaga konfiguracji'), res?.ok ? 'ok' : 'warn'),
+        res?.auto_fallback && badge('Auto-fallback (brak sieci)', 'warn', 'lock'),
+        qr?.cert_signed && badge('Podpisano: Certyfikat Typ 2', 'ok', 'shield'),
         qr?.submit_deadline && badge(`Dosłać do: ${fmt.date(qr.submit_deadline)}`, 'accent')
       ),
+      res?.message && h('div', { class: 'section-meta' }, res.message),
       res?.error && h('div', { class: 'section-meta' }, res.error),
-      qrBox,
+      qrWrap,
       qr?.verification_url &&
         h(
           'div',
           { class: 'ksef-qr-meta' },
-          h('span', { class: 'prod-sub' }, 'Link weryfikacyjny (KOD I):'),
+          h('span', { class: 'prod-sub' }, 'KOD I (OFFLINE):'),
           h('code', { class: 'system-code' }, qr.verification_url)
+        ),
+      qr?.cert_signed && qr?.cert_qr_url &&
+        h(
+          'div',
+          { class: 'ksef-qr-meta' },
+          h('span', { class: 'prod-sub' }, `KOD II (CERTYFIKAT · nr ${qr.cert_serial || ''}):`),
+          h('code', { class: 'system-code' }, qr.cert_qr_url)
         ),
       res?.invoice?.id &&
         h(

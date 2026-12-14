@@ -366,6 +366,36 @@ def ingest_webhook_receipt(conn, register_id: int, payload: dict[str, Any]) -> d
     if receipt_format not in ("paper", "e_paragon"):
         receipt_format = "paper"
 
+    fiscal_no = str(payload.get("fiscal_number") or "").strip()
+    receipt_no = str(payload.get("receipt_number") or "").strip() or None
+
+    if fiscal_no:
+        dup = conn.execute(
+            "SELECT id FROM sales WHERE shop_id = ? AND register_id = ? AND fiscal_number = ? LIMIT 1",
+            (shop_id, register_id, fiscal_no),
+        ).fetchone()
+        if dup is not None:
+            return {
+                "sale_id": int(dup["id"]),
+                "duplicate": True,
+                "anomalies": [],
+                "matched_count": 0,
+                "unmatched": [],
+            }
+    if receipt_no:
+        dup = conn.execute(
+            "SELECT id FROM sales WHERE shop_id = ? AND receipt_no = ? LIMIT 1",
+            (shop_id, receipt_no),
+        ).fetchone()
+        if dup is not None:
+            return {
+                "sale_id": int(dup["id"]),
+                "duplicate": True,
+                "anomalies": [],
+                "matched_count": 0,
+                "unmatched": [],
+            }
+
     sale_id, anomalies = db.create_sale(
         conn,
         shop_id,
@@ -373,10 +403,10 @@ def ingest_webhook_receipt(conn, register_id: int, payload: dict[str, Any]) -> d
         payment_method=payment,
         sold_at=str(payload.get("sold_at") or "").strip() or None,
         register_id=register_id,
-        fiscal_number=str(payload.get("fiscal_number") or "").strip(),
+        fiscal_number=fiscal_no,
         cashier_name=str(payload.get("cashier_name") or payload.get("cashier") or "").strip(),
         source="pos_webhook",
-        receipt_no=str(payload.get("receipt_number") or "").strip() or None,
+        receipt_no=receipt_no,
         allow_clamp=True,
         receipt_format=receipt_format,
         eparagon_kid=str(payload.get("eparagon_kid") or "").strip(),
@@ -389,9 +419,35 @@ def ingest_webhook_receipt(conn, register_id: int, payload: dict[str, Any]) -> d
     conn.commit()
     return {
         "sale_id": sale_id,
+        "duplicate": False,
         "anomalies": anomalies,
         "matched_count": len(resolved_items),
         "unmatched": unmatched,
+    }
+
+
+def ingest_webhook_batch(conn, register_id: int, receipts: list[dict[str, Any]]) -> dict[str, Any]:
+    imported = 0
+    duplicates = 0
+    failed = 0
+    results: list[dict[str, Any]] = []
+    for idx, rec in enumerate(receipts or []):
+        try:
+            res = ingest_webhook_receipt(conn, register_id, rec)
+            if res.get("duplicate"):
+                duplicates += 1
+            else:
+                imported += 1
+            results.append({"index": idx, "ok": True, **res})
+        except Exception as exc:
+            failed += 1
+            results.append({"index": idx, "ok": False, "error": str(exc)})
+    return {
+        "total": len(receipts or []),
+        "imported": imported,
+        "duplicates": duplicates,
+        "failed": failed,
+        "results": results,
     }
 
 
@@ -462,9 +518,12 @@ def poll_register_watch_folder(conn, register_id: int) -> dict[str, Any]:
     }
 
 
-def poll_all_watch_folders() -> int:
+def poll_all_watch_folders(db_path: Path | str | None = None) -> int:
+    from .config import get_settings
+
+    target_db = Path(db_path) if db_path else get_settings().db_path
     total = 0
-    conn = db.connect()
+    conn = db.connect(target_db)
     try:
         regs = conn.execute(
             "SELECT id FROM pos_registers WHERE COALESCE(watch_folder, '') != '' AND status != 'disabled'"

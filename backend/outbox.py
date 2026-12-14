@@ -55,6 +55,19 @@ def _handle_event(conn: sqlite3.Connection, event_type: str, payload: dict) -> N
     return None
 
 
+def recover_stuck_events(db_path: Path | str) -> int:
+    conn = db.connect(db_path)
+    try:
+        with db.transaction(conn):
+            cur = conn.execute(
+                "UPDATE event_outbox SET status = 'pending', last_error = 'Wznowiono po restarcie' "
+                "WHERE status = 'processing'"
+            )
+            return int(cur.rowcount or 0)
+    finally:
+        conn.close()
+
+
 def drain_outbox(db_path: Path | str, max_batches: int = 20) -> int:
     conn = db.connect(db_path)
     total = 0
@@ -145,11 +158,24 @@ class OutboxWorker:
             self._task = None
 
     async def _loop(self) -> None:
+        from . import pos_connector
+
+        try:
+            await run_in_threadpool(recover_stuck_events, self.db_path)
+        except Exception:
+            pass
+        tick = 0
         while not self._stop.is_set():
             try:
                 await run_in_threadpool(drain_outbox, self.db_path, 5)
             except Exception:
                 pass
+            if tick % 10 == 0:
+                try:
+                    await run_in_threadpool(pos_connector.poll_all_watch_folders, self.db_path)
+                except Exception:
+                    pass
+            tick += 1
             self._wake.clear()
             try:
                 await asyncio.wait_for(self._wake.wait(), timeout=self.poll_seconds)

@@ -12,12 +12,13 @@ from pathlib import Path
 
 import httpx
 from cryptography import x509
-from cryptography.hazmat.primitives import hashes, padding as sym_padding
-from cryptography.hazmat.primitives.asymmetric import padding as asym_padding
+from cryptography.hazmat.primitives import hashes, padding as sym_padding, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, padding as asym_padding, rsa
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from cryptography.x509.oid import NameOID
 
 from . import db, queries, settings_store, vat_whitelist
-from .config import SAMPLES_DIR, get_settings
+from .config import ROOT_DIR, SAMPLES_DIR, get_settings
 from .textutil import fold, parse_number
 
 KSEF_BASE_URLS: dict[str, str] = {
@@ -557,6 +558,193 @@ def _build_qr_svg(payload_digest: bytes, label: str = "OFFLINE") -> str:
     )
 
 
+def _resolve_cert_path(raw: str) -> Path | None:
+    cleaned = (raw or "").strip()
+    if not cleaned:
+        return None
+    p = Path(cleaned)
+    return p if p.is_absolute() else (ROOT_DIR / p)
+
+
+def _load_offline_cert_bundle(cfg=None) -> tuple[x509.Certificate, object, str] | None:
+    settings = cfg or get_settings()
+    cert_path = _resolve_cert_path(settings.ksef_offline_cert_path)
+    key_path = _resolve_cert_path(settings.ksef_offline_key_path)
+    if not cert_path or not key_path or not cert_path.is_file() or not key_path.is_file():
+        return None
+    cert = x509.load_pem_x509_certificate(cert_path.read_bytes())
+    password = settings.ksef_offline_key_password.encode("utf-8") if settings.ksef_offline_key_password else None
+    private_key = serialization.load_pem_private_key(key_path.read_bytes(), password=password)
+    serial_hex = (settings.ksef_offline_cert_serial or "").strip() or format(cert.serial_number, "X")
+    return cert, private_key, serial_hex
+
+
+def offline_certificate_status(cfg=None) -> dict:
+    settings = cfg or get_settings()
+    cert_path = _resolve_cert_path(settings.ksef_offline_cert_path)
+    key_path = _resolve_cert_path(settings.ksef_offline_key_path)
+    if not cert_path or not key_path:
+        return {
+            "configured": False,
+            "serial": "",
+            "valid_until": "",
+            "algorithm": "",
+            "subject": "",
+            "error": "",
+        }
+    try:
+        bundle = _load_offline_cert_bundle(settings)
+        if bundle is None:
+            return {
+                "configured": False,
+                "serial": "",
+                "valid_until": "",
+                "algorithm": "",
+                "subject": "",
+                "error": "Nie znaleziono plików certyfikatu Typ 2",
+            }
+        cert, private_key, serial_hex = bundle
+        algo = "ECDSA P-256" if isinstance(private_key, ec.EllipticCurvePrivateKey) else (
+            "RSA-PSS" if isinstance(private_key, rsa.RSAPrivateKey) else type(private_key).__name__
+        )
+        valid_until = cert.not_valid_after_utc.date().isoformat()
+        return {
+            "configured": True,
+            "serial": serial_hex,
+            "valid_until": valid_until,
+            "algorithm": algo,
+            "subject": cert.subject.rfc4514_string(),
+            "error": "",
+        }
+    except Exception as exc:
+        return {
+            "configured": False,
+            "serial": "",
+            "valid_until": "",
+            "algorithm": "",
+            "subject": "",
+            "error": f"Błąd odczytu certyfikatu offline: {exc}",
+        }
+
+
+def generate_test_offline_certificate(nip: str, dest_dir: Path | None = None) -> dict:
+    clean_nip = vat_whitelist.normalize_nip(nip) or "5260250274"
+    target_dir = dest_dir or (ROOT_DIR / "data" / "certs")
+    target_dir.mkdir(parents=True, exist_ok=True)
+    private_key = ec.generate_private_key(ec.SECP256R1())
+    now_utc = datetime.now(timezone.utc)
+    subject = x509.Name([
+        x509.NameAttribute(NameOID.COUNTRY_NAME, "PL"),
+        x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Stok KSeF Offline Typ 2 (TEST)"),
+        x509.NameAttribute(NameOID.COMMON_NAME, f"KSeF-Offline-NIP-{clean_nip}"),
+    ])
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(subject)
+        .public_key(private_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now_utc - timedelta(minutes=5))
+        .not_valid_after(now_utc + timedelta(days=730))
+        .sign(private_key, hashes.SHA256())
+    )
+    cert_path = target_dir / "ksef_offline_type2_cert.pem"
+    key_path = target_dir / "ksef_offline_type2_key.pem"
+    cert_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    key_path.write_bytes(
+        private_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+    )
+    serial_hex = format(cert.serial_number, "X")
+    return {
+        "cert_path": str(cert_path),
+        "key_path": str(key_path),
+        "serial": serial_hex,
+        "valid_until": cert.not_valid_after_utc.date().isoformat(),
+        "algorithm": "ECDSA P-256",
+    }
+
+
+def save_uploaded_offline_certificate(
+    cert_pem: bytes,
+    key_pem: bytes,
+    password: str = "",
+    dest_dir: Path | None = None,
+) -> dict:
+    try:
+        cert = x509.load_pem_x509_certificate(cert_pem)
+    except Exception as exc:
+        raise db.InputError(f"Nieprawidłowy plik certyfikatu PEM: {exc}") from exc
+    pwd_bytes = password.encode("utf-8") if password else None
+    try:
+        private_key = serialization.load_pem_private_key(key_pem, password=pwd_bytes)
+    except Exception as exc:
+        raise db.InputError(f"Nieprawidłowy klucz prywatny PEM lub hasło: {exc}") from exc
+    if not isinstance(private_key, (ec.EllipticCurvePrivateKey, rsa.RSAPrivateKey)):
+        raise db.InputError("KSeF Typ 2 wymaga klucza ECDSA lub RSA")
+    target_dir = dest_dir or (ROOT_DIR / "data" / "certs")
+    target_dir.mkdir(parents=True, exist_ok=True)
+    cert_path = target_dir / "ksef_offline_type2_cert.pem"
+    key_path = target_dir / "ksef_offline_type2_key.pem"
+    cert_path.write_bytes(cert_pem)
+    key_path.write_bytes(key_pem)
+    serial_hex = format(cert.serial_number, "X")
+    return {
+        "cert_path": str(cert_path),
+        "key_path": str(key_path),
+        "serial": serial_hex,
+        "valid_until": cert.not_valid_after_utc.date().isoformat(),
+        "algorithm": "ECDSA P-256" if isinstance(private_key, ec.EllipticCurvePrivateKey) else "RSA-PSS",
+    }
+
+
+def _sign_certificate_qr(
+    qr_base: str,
+    seller_nip: str,
+    invoice_hash_b64url: str,
+    cfg=None,
+) -> dict:
+    try:
+        bundle = _load_offline_cert_bundle(cfg)
+    except Exception:
+        bundle = None
+    if bundle is None:
+        return {
+            "cert_signed": False,
+            "cert_serial": "",
+            "cert_qr_url": "",
+            "cert_qr_svg": "",
+            "cert_valid_until": "",
+        }
+    cert, private_key, serial_hex = bundle
+    host_only = qr_base.replace("https://", "").replace("http://", "").rstrip("/")
+    path_to_sign = f"{host_only}/certificate/Nip/{seller_nip}/{seller_nip}/{serial_hex}/{invoice_hash_b64url}"
+    data_bytes = path_to_sign.encode("utf-8")
+    if isinstance(private_key, ec.EllipticCurvePrivateKey):
+        sig = private_key.sign(data_bytes, ec.ECDSA(hashes.SHA256()))
+    elif isinstance(private_key, rsa.RSAPrivateKey):
+        sig = private_key.sign(
+            data_bytes,
+            asym_padding.PSS(mgf=asym_padding.MGF1(hashes.SHA256()), salt_length=32),
+            hashes.SHA256(),
+        )
+    else:
+        return {"cert_signed": False, "cert_serial": "", "cert_qr_url": "", "cert_qr_svg": "", "cert_valid_until": ""}
+    sig_b64url = base64.urlsafe_b64encode(sig).decode("ascii").rstrip("=")
+    cert_url = f"{qr_base}/certificate/Nip/{seller_nip}/{seller_nip}/{serial_hex}/{invoice_hash_b64url}/{sig_b64url}"
+    cert_digest = hashlib.sha256(cert_url.encode("utf-8")).digest()
+    return {
+        "cert_signed": True,
+        "cert_serial": serial_hex,
+        "cert_qr_url": cert_url,
+        "cert_qr_svg": _build_qr_svg(cert_digest, "CERTYFIKAT"),
+        "cert_valid_until": cert.not_valid_after_utc.date().isoformat(),
+    }
+
+
 def build_offline24_qr(
     invoice_dict: dict,
     seller_nip: str,
@@ -581,6 +769,7 @@ def build_offline24_qr(
     qr_base = KSEF_QR_BASE_URLS[clean_env]
     verification_url = f"{qr_base}/invoice/{clean_nip}/{date_pl}/{sha256_b64url}"
     deadline = next_polish_business_day(issue_d).isoformat()
+    cert_qr = _sign_certificate_qr(qr_base, clean_nip, sha256_b64url)
 
     return {
         "mode": "offline24",
@@ -593,6 +782,7 @@ def build_offline24_qr(
         "invoice_hash_b64url": sha256_b64url,
         "verification_url": verification_url,
         "qr_svg": _build_qr_svg(digest, "OFFLINE"),
+        **cert_qr,
     }
 
 
@@ -1119,7 +1309,7 @@ class KsefClient:
                     "error": "",
                 }
         except httpx.HTTPError as exc:
-            return {"ok": False, "error": f"Błąd wysyłki do KSeF: {exc}"}
+            return {"ok": False, "network_error": True, "error": f"Błąd wysyłki do KSeF: {exc}"}
 
 
 def get_invoice_fa3_xml(conn: sqlite3.Connection, shop_id: int, invoice_id: int) -> tuple[str, str]:
@@ -1213,6 +1403,26 @@ def send_invoice_to_ksef(
             "invoice": queries.get_invoice(conn, shop_id, invoice_id),
         }
 
+    is_outage = bool(res.get("network_error")) or int(res.get("status_code") or 0) >= 500 or "błąd połączenia" in str(res.get("error") or "").lower()
+    if is_outage:
+        db.update_invoice(
+            conn,
+            shop_id,
+            invoice_id,
+            ksef_status="offline24",
+            ksef_xml=xml_text,
+        )
+        return {
+            "ok": True,
+            "mode": "offline24",
+            "auto_fallback": True,
+            "ksef_status": "offline24",
+            "qr": qr_payload,
+            "error": res.get("error") or "",
+            "message": "Brak połączenia z KSeF. Faktura zapisana w trybie offline24 do automatycznego dosłania.",
+            "invoice": queries.get_invoice(conn, shop_id, invoice_id),
+        }
+
     db.update_invoice(
         conn,
         shop_id,
@@ -1227,6 +1437,79 @@ def send_invoice_to_ksef(
         "qr": qr_payload,
         "error": res.get("error") or "Błąd wysyłki do KSeF",
         "invoice": queries.get_invoice(conn, shop_id, invoice_id),
+    }
+
+
+def list_offline_queue(conn: sqlite3.Connection, shop_ids: int | list[int] | None = None) -> dict:
+    if shop_ids is None:
+        rows = conn.execute(
+            "SELECT id, shop_id, doc_number, counterparty, issue_date, total_gross, ksef_status "
+            "FROM invoices WHERE ksef_status = 'offline24' ORDER BY issue_date ASC, id ASC"
+        ).fetchall()
+    else:
+        ph, sids = db.in_clause(db.normalize_shop_ids(shop_ids))
+        rows = conn.execute(
+            f"SELECT id, shop_id, doc_number, counterparty, issue_date, total_gross, ksef_status "
+            f"FROM invoices WHERE ksef_status = 'offline24' AND shop_id IN ({ph}) ORDER BY issue_date ASC, id ASC",
+            sids,
+        ).fetchall()
+    items = []
+    for r in rows:
+        try:
+            deadline = next_polish_business_day(date.fromisoformat(str(r["issue_date"])[:10])).isoformat()
+        except ValueError:
+            deadline = next_polish_business_day().isoformat()
+        items.append({
+            "id": int(r["id"]),
+            "shop_id": int(r["shop_id"]),
+            "doc_number": r["doc_number"],
+            "counterparty": r["counterparty"],
+            "issue_date": r["issue_date"],
+            "total_gross": float(r["total_gross"] or 0),
+            "submit_deadline": deadline,
+        })
+    return {
+        "pending_count": len(items),
+        "offline_cert": offline_certificate_status(),
+        "items": items,
+    }
+
+
+def retry_offline_queue(conn: sqlite3.Connection, shop_ids: int | list[int] | None = None) -> dict:
+    queue = list_offline_queue(conn, shop_ids)
+    cfg = get_settings()
+    if not queue["items"]:
+        return {"attempted": 0, "sent": 0, "still_offline": 0, "results": []}
+    if not cfg.ksef_token or not cfg.ksef_nip:
+        return {
+            "attempted": 0,
+            "sent": 0,
+            "still_offline": len(queue["items"]),
+            "error": "Brak tokenu lub NIP KSeF. Skonfiguruj KSeF w Ustawieniach, aby dosłać zaległe faktury.",
+            "results": [],
+        }
+    sent = 0
+    still_offline = 0
+    results = []
+    for item in queue["items"]:
+        xml_text, _ = get_invoice_fa3_xml(conn, item["shop_id"], item["id"])
+        shop = queries.shop_dict(conn, item["shop_id"])
+        env = cfg.ksef_env if cfg.ksef_env in KSEF_BASE_URLS else (shop.get("ksef_env") or "test")
+        client = KsefClient(env=env, nip=cfg.ksef_nip or shop.get("nip"), token=cfg.ksef_token)
+        res = client.send_invoice_online(xml_text, offline_mode=True)
+        if res.get("ok"):
+            ref = res.get("invoice_reference") or res.get("session_reference") or ""
+            db.update_invoice(conn, item["shop_id"], item["id"], ksef_status="sent", ksef_upo=ref)
+            sent += 1
+            results.append({"invoice_id": item["id"], "doc_number": item["doc_number"], "ok": True, "reference": ref})
+        else:
+            still_offline += 1
+            results.append({"invoice_id": item["id"], "doc_number": item["doc_number"], "ok": False, "error": res.get("error", "")})
+    return {
+        "attempted": len(queue["items"]),
+        "sent": sent,
+        "still_offline": still_offline,
+        "results": results,
     }
 
 

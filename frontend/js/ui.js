@@ -5,12 +5,12 @@ import { store, isMultiShop } from './store.js';
 import { PAYMENT } from './labels.js';
 
 export const STATUS_META = {
-  low: { icon: 'alertTriangle', tone: 'warn', label: 'Niski stan' },
-  out: { icon: 'alertCircle', tone: 'crit', label: 'Brak' },
+  low: { icon: 'trendingDown', tone: 'warn', label: 'Niski stan' },
+  out: { icon: 'slash', tone: 'crit', label: 'Brak' },
   uncategorized: { icon: 'tag', tone: 'warn', label: 'Bez kategorii' },
   deliveries: { icon: 'truck', tone: 'accent', label: 'Dostawy w drodze' },
   unpaid: { icon: 'fileText', tone: 'warn', label: 'Nieopłacone' },
-  overdue: { icon: 'alertCircle', tone: 'crit', label: 'Po terminie' },
+  overdue: { icon: 'clock', tone: 'crit', label: 'Po terminie' },
   ok: { icon: 'check', tone: 'ok', label: 'OK' }
 };
 
@@ -113,16 +113,13 @@ export function pageHeader({ iconName, tone = 'accent', title, titlePrefix = nul
   );
 }
 
-export function supplierAvatar(name, seed = 0) {
+export function supplierAvatar(name) {
   const label = String(name || '?').trim();
   const words = label.split(/\s+/).filter(Boolean);
   const initials = words.length >= 2
     ? `${words[0][0]}${words[1][0]}`.toUpperCase()
     : label.slice(0, 2).toUpperCase();
-  let hash = Number(seed) || 0;
-  for (let i = 0; i < label.length; i += 1) hash = (hash * 31 + label.charCodeAt(i)) % 997;
-  const tone = Math.abs(hash) % 6;
-  return h('span', { class: ['sup-avatar', `sup-tone-${tone}`], 'aria-hidden': 'true' }, initials || 'D');
+  return h('span', { class: 'sup-avatar', 'aria-hidden': 'true' }, initials || 'D');
 }
 
 export function loadingState(text = 'Wczytywanie...') {

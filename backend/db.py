@@ -337,6 +337,20 @@ CREATE TABLE IF NOT EXISTS vat_whitelist_cache (
     fetched_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS api_keys (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    key_prefix TEXT NOT NULL,
+    key_hash TEXT NOT NULL UNIQUE,
+    scopes_json TEXT NOT NULL DEFAULT '[]',
+    shop_id INTEGER REFERENCES shops(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    last_used_at TEXT,
+    request_count INTEGER NOT NULL DEFAULT 0,
+    revoked_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_api_keys_hash ON api_keys(key_hash);
+
 CREATE TABLE IF NOT EXISTS app_state (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -435,7 +449,7 @@ def connect(path: Path | str) -> sqlite3.Connection:
     conn.create_function("fold_txt", 1, fold)
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA busy_timeout = 5000")
-    conn.execute("PRAGMA synchronous = NORMAL")
+    conn.execute("PRAGMA synchronous = FULL")
     conn.execute("PRAGMA temp_store = MEMORY")
     conn.execute("PRAGMA cache_size = -64000")
     return conn
@@ -450,7 +464,7 @@ def _ensure_columns(conn: sqlite3.Connection, table: str, specs: tuple[tuple[str
 
 def init_schema(conn: sqlite3.Connection) -> None:
     conn.execute("PRAGMA journal_mode = WAL")
-    conn.execute("PRAGMA synchronous = NORMAL")
+    conn.execute("PRAGMA synchronous = FULL")
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA temp_store = MEMORY")
     conn.execute("PRAGMA cache_size = -64000")
@@ -2135,3 +2149,165 @@ def update_invoice(
             f"Zaktualizowano dokument {inv['doc_number']}",
             {"invoice_id": invoice_id, **event_meta},
         )
+
+
+def _format_api_key_row(row: sqlite3.Row) -> dict:
+    try:
+        scopes = json.loads(row["scopes_json"] or "[]")
+        if not isinstance(scopes, list):
+            scopes = []
+    except Exception:
+        scopes = []
+    return {
+        "id": int(row["id"]),
+        "name": row["name"],
+        "key_prefix": row["key_prefix"],
+        "scopes": [str(s) for s in scopes],
+        "shop_id": int(row["shop_id"]) if row["shop_id"] is not None else None,
+        "shop_name": row["shop_name"] if "shop_name" in row.keys() else None,
+        "created_at": row["created_at"],
+        "last_used_at": row["last_used_at"],
+        "request_count": int(row["request_count"] or 0),
+        "revoked_at": row["revoked_at"],
+        "active": row["revoked_at"] is None,
+    }
+
+
+def list_api_keys(conn: sqlite3.Connection) -> list[dict]:
+    rows = conn.execute(
+        "SELECT k.*, s.name AS shop_name FROM api_keys k "
+        "LEFT JOIN shops s ON s.id = k.shop_id "
+        "ORDER BY (k.revoked_at IS NOT NULL) ASC, k.id DESC"
+    ).fetchall()
+    return [_format_api_key_row(r) for r in rows]
+
+
+def create_api_key(
+    conn: sqlite3.Connection,
+    *,
+    name: str,
+    key_prefix: str,
+    key_hash: str,
+    scopes: list[str],
+    shop_id: int | None = None,
+) -> dict:
+    clean_name = (name or "").strip()
+    if not clean_name:
+        raise InputError("Nazwa klucza jest wymagana")
+    clean_scopes = sorted({str(s).strip() for s in scopes if str(s).strip()})
+    if not clean_scopes:
+        raise InputError("Wybierz co najmniej jedno uprawnienie")
+    if shop_id is not None:
+        get_shop(conn, int(shop_id))
+    with transaction(conn):
+        cur = conn.execute(
+            "INSERT INTO api_keys (name, key_prefix, key_hash, scopes_json, shop_id, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (clean_name, key_prefix, key_hash, json.dumps(clean_scopes), shop_id, now_iso()),
+        )
+        row = conn.execute(
+            "SELECT k.*, s.name AS shop_name FROM api_keys k LEFT JOIN shops s ON s.id = k.shop_id WHERE k.id = ?",
+            (cur.lastrowid,),
+        ).fetchone()
+    return _format_api_key_row(row)
+
+
+def update_api_key(
+    conn: sqlite3.Connection,
+    key_id: int,
+    *,
+    name: str | None = None,
+    scopes: list[str] | None = None,
+    shop_id: int | None = None,
+    shop_id_set: bool = False,
+) -> dict:
+    with transaction(conn):
+        existing = conn.execute("SELECT * FROM api_keys WHERE id = ?", (int(key_id),)).fetchone()
+        if existing is None:
+            raise NotFoundError(f"Klucz API {key_id} nie istnieje")
+        if existing["revoked_at"] is not None:
+            raise ConflictError("Nie można edytować unieważnionego klucza API")
+        updates: dict = {}
+        if name is not None:
+            clean_name = name.strip()
+            if not clean_name:
+                raise InputError("Nazwa klucza jest wymagana")
+            updates["name"] = clean_name
+        if scopes is not None:
+            clean_scopes = sorted({str(s).strip() for s in scopes if str(s).strip()})
+            if not clean_scopes:
+                raise InputError("Wybierz co najmniej jedno uprawnienie")
+            updates["scopes_json"] = json.dumps(clean_scopes)
+        if shop_id_set:
+            if shop_id is not None:
+                get_shop(conn, int(shop_id))
+            updates["shop_id"] = shop_id
+        if updates:
+            cols = ", ".join(f"{k} = ?" for k in updates)
+            conn.execute(f"UPDATE api_keys SET {cols} WHERE id = ?", [*updates.values(), int(key_id)])
+        row = conn.execute(
+            "SELECT k.*, s.name AS shop_name FROM api_keys k LEFT JOIN shops s ON s.id = k.shop_id WHERE k.id = ?",
+            (int(key_id),),
+        ).fetchone()
+    return _format_api_key_row(row)
+
+
+def revoke_api_key(conn: sqlite3.Connection, key_id: int) -> dict:
+    with transaction(conn):
+        existing = conn.execute("SELECT id, revoked_at FROM api_keys WHERE id = ?", (int(key_id),)).fetchone()
+        if existing is None:
+            raise NotFoundError(f"Klucz API {key_id} nie istnieje")
+        if existing["revoked_at"] is None:
+            conn.execute("UPDATE api_keys SET revoked_at = ? WHERE id = ?", (now_iso(), int(key_id)))
+        row = conn.execute(
+            "SELECT k.*, s.name AS shop_name FROM api_keys k LEFT JOIN shops s ON s.id = k.shop_id WHERE k.id = ?",
+            (int(key_id),),
+        ).fetchone()
+    return _format_api_key_row(row)
+
+
+def delete_api_key(conn: sqlite3.Connection, key_id: int) -> None:
+    with transaction(conn):
+        cur = conn.execute("DELETE FROM api_keys WHERE id = ?", (int(key_id),))
+        if cur.rowcount == 0:
+            raise NotFoundError(f"Klucz API {key_id} nie istnieje")
+
+
+def find_api_key_by_hash(conn: sqlite3.Connection, key_hash: str) -> dict | None:
+    row = conn.execute(
+        "SELECT k.*, s.name AS shop_name FROM api_keys k LEFT JOIN shops s ON s.id = k.shop_id WHERE k.key_hash = ?",
+        (key_hash,),
+    ).fetchone()
+    return _format_api_key_row(row) if row is not None else None
+
+
+def touch_api_key_usage(conn: sqlite3.Connection, key_id: int) -> None:
+    with transaction(conn):
+        conn.execute(
+            "UPDATE api_keys SET last_used_at = ?, request_count = request_count + 1 WHERE id = ?",
+            (now_iso(), int(key_id)),
+        )
+
+
+def create_startup_backup(db_path: Path | str, keep: int = 3) -> Path | None:
+    src_path = Path(db_path)
+    if not src_path.is_file():
+        return None
+    backup_dir = src_path.parent / "backups"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    target = backup_dir / f"{src_path.stem}_{today().isoformat()}.db"
+    if not target.exists():
+        src = sqlite3.connect(str(src_path), timeout=10)
+        dst = sqlite3.connect(str(target), timeout=10)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+            src.close()
+    existing = sorted(backup_dir.glob(f"{src_path.stem}_*.db"), reverse=True)
+    for stale in existing[max(1, keep):]:
+        try:
+            stale.unlink()
+        except OSError:
+            pass
+    return target

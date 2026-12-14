@@ -53,9 +53,14 @@ class Settings:
     ksef_env: str
     ksef_nip: str
     ksef_token: str
+    ksef_offline_cert_path: str
+    ksef_offline_key_path: str
+    ksef_offline_key_password: str
+    ksef_offline_cert_serial: str
     accounting_api_key: str
     payment_api_key: str
     pos_webhook_secret: str
+    external_api_enabled: bool = False
 
 
 def _env(name: str, default: str = "") -> str:
@@ -130,6 +135,13 @@ def get_settings() -> Settings:
     ksef_env = raw_ksef_env if raw_ksef_env in ("test", "demo", "prod") else "test"
     ksef_nip = _env("STOK_KSEF_NIP", "")
     ksef_token = _env("STOK_KSEF_TOKEN", "") or _env("KSEF_TOKEN", "")
+    ksef_offline_cert_path = _env("STOK_KSEF_OFFLINE_CERT_PATH", "")
+    ksef_offline_key_path = _env("STOK_KSEF_OFFLINE_KEY_PATH", "")
+    ksef_offline_key_password = _env("STOK_KSEF_OFFLINE_KEY_PASSWORD", "")
+    ksef_offline_cert_serial = _env("STOK_KSEF_OFFLINE_CERT_SERIAL", "")
+
+    raw_ext_api = _env("STOK_EXTERNAL_API_ENABLED", "").lower()
+    external_api_enabled = raw_ext_api in ("1", "true", "yes", "on")
 
     return Settings(
         host=_env("STOK_HOST", "127.0.0.1"),
@@ -155,7 +167,12 @@ def get_settings() -> Settings:
         ksef_env=ksef_env,
         ksef_nip=ksef_nip,
         ksef_token=ksef_token,
+        ksef_offline_cert_path=ksef_offline_cert_path,
+        ksef_offline_key_path=ksef_offline_key_path,
+        ksef_offline_key_password=ksef_offline_key_password,
+        ksef_offline_cert_serial=ksef_offline_cert_serial,
         accounting_api_key=_env("ACCOUNTING_API_KEY", ""),
         payment_api_key=_env("PAYMENT_API_KEY", ""),
         pos_webhook_secret=_env("POS_WEBHOOK_SECRET", ""),
+        external_api_enabled=external_api_enabled,
     )

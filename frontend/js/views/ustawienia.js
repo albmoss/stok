@@ -1,7 +1,7 @@
-import { h, fmt } from '../dom.js';
+import { h, fmt, mount } from '../dom.js';
 import { icon } from '../icons.js';
 import { api } from '../api.js';
-import { badge, field, toast, toastError } from '../ui.js';
+import { badge, field, toast, toastError, shopNumBadge } from '../ui.js';
 
 const PROVIDER_META = {
   gemini: { name: 'Google Gemini', keyField: 'gemini_api_key', modelField: 'gemini_model', defaultModel: 'gemini-2.5-flash' },
@@ -109,8 +109,25 @@ function formatDbSize(sizeKb) {
   return `${fmt.num(kb)} KB`;
 }
 
-export async function mountSettingsContent(root, { inModal = false } = {}) {
-  let data = await api.get('/settings');
+export async function mountSettingsContent(root, { inModal = false, initialTab = 'general' } = {}) {
+  const [initialSettings, initialExtApi] = await Promise.all([
+    api.get('/settings'),
+    api.get('/api-keys').catch(() => ({ status: { available: false, is_local: true, bind_host: '127.0.0.1', port: 8000, scopes: [] }, items: [], shops: [] }))
+  ]);
+  let data = initialSettings;
+  let extApiData = initialExtApi;
+  let activeTab = initialTab;
+
+  const extState = {
+    name: '',
+    shopId: '',
+    scopes: new Set(['read:stock']),
+    creating: false,
+    revealedKey: null,
+    pingResult: null,
+    pinging: false,
+    busyKeyId: null
+  };
 
   const quick = {
     apiKey: '',
@@ -141,15 +158,23 @@ export async function mountSettingsContent(root, { inModal = false } = {}) {
     token: '',
     saving: false,
     testing: false,
-    testResult: null
+    testResult: null,
+    certBusy: false,
+    retryBusy: false,
+    retryResult: null,
+    certPassword: ''
   };
 
   let modeBusy = false;
 
+  const tabsSlot = h('div');
+  const generalPanel = h('div', { class: 'settings-compact' });
+  const ksefPanel = h('div', { class: 'settings-compact' });
+  const extApiSlot = h('div', { class: 'settings-compact' });
   const modeSlot = h('div');
   const quickSlot = h('div');
   const savedSlot = h('div');
-  const ksefSlot = h('div');
+  const ksefSlot = h('div', { class: 'settings-compact' });
   const advSlot = h('div');
   const dbSlot = h('div');
 
@@ -731,14 +756,189 @@ export async function mountSettingsContent(root, { inModal = false } = {}) {
     }
   }
 
+  async function generateTestOfflineCert() {
+    if (ksefState.certBusy) return;
+    ksefState.certBusy = true;
+    paintKsef();
+    try {
+      await api.post('/ksef/offline-cert/generate-test', {});
+      data = await api.get('/settings');
+      toast('Wygenerowano testowy certyfikat KSeF Typ 2 (ECDSA)', 'ok');
+    } catch (err) {
+      toastError(err);
+    } finally {
+      ksefState.certBusy = false;
+      paintKsef();
+    }
+  }
+
+  async function uploadOfflineCert(certFile, keyFile) {
+    if (!certFile || !keyFile || ksefState.certBusy) {
+      toast('Wybierz plik certyfikatu (.pem) i klucza prywatnego (.pem)', 'crit');
+      return;
+    }
+    ksefState.certBusy = true;
+    paintKsef();
+    try {
+      const fd = new FormData();
+      fd.append('cert_file', certFile);
+      fd.append('key_file', keyFile);
+      if (ksefState.certPassword) fd.append('password', ksefState.certPassword);
+      await api.post('/ksef/offline-cert/upload', fd);
+      ksefState.certPassword = '';
+      data = await api.get('/settings');
+      toast('Zapisano certyfikat offline KSeF Typ 2', 'ok');
+    } catch (err) {
+      toastError(err);
+    } finally {
+      ksefState.certBusy = false;
+      paintKsef();
+    }
+  }
+
+  async function removeOfflineCert() {
+    if (ksefState.certBusy) return;
+    ksefState.certBusy = true;
+    paintKsef();
+    try {
+      await api.del('/ksef/offline-cert');
+      data = await api.get('/settings');
+      toast('Usunięto certyfikat offline Typ 2');
+    } catch (err) {
+      toastError(err);
+    } finally {
+      ksefState.certBusy = false;
+      paintKsef();
+    }
+  }
+
+  async function retryOfflineKsef() {
+    if (ksefState.retryBusy) return;
+    ksefState.retryBusy = true;
+    ksefState.retryResult = null;
+    paintKsef();
+    try {
+      const res = await api.post('/ksef/retry-offline', {});
+      ksefState.retryResult = res;
+      data = await api.get('/settings');
+    } catch (err) {
+      ksefState.retryResult = { error: err?.message || 'Błąd dosyłania' };
+    } finally {
+      ksefState.retryBusy = false;
+      paintKsef();
+    }
+  }
+
   function paintKsef() {
     const info = data?.ksef || {};
+    const cert = info.offline_cert || {};
+    const pendingCount = Number(info.offline_pending_count || 0);
     const envs = [
       { id: 'test', label: 'Testowe' },
       { id: 'demo', label: 'Demo' },
       { id: 'prod', label: 'Produkcyjne' }
     ];
     const t = ksefState.testResult;
+    const certInput = h('input', { type: 'file', accept: '.pem,.crt,.cer', class: 'input' });
+    const keyInput = h('input', { type: 'file', accept: '.pem,.key', class: 'input' });
+
+    const offlineCertBox = h(
+      'div',
+      { class: 'settings-quick-box' },
+      h(
+        'div',
+        { class: 'settings-ksef-head' },
+        h(
+          'div',
+          { class: 'chip-group' },
+          icon('shield', 15),
+          h('strong', { style: { fontSize: '13.5px' } }, 'Certyfikat offline (Typ 2)'),
+          cert.configured
+            ? badge(`${cert.algorithm || 'PEM'} · ważny do ${cert.valid_until || ''}`, 'ok', 'check')
+            : badge('Brak (tylko QR I)', 'neutral')
+        ),
+        badge(
+          pendingCount > 0 ? `Kolejka offline24: ${pendingCount}` : 'Kolejka offline24: 0',
+          pendingCount > 0 ? 'warn' : 'neutral',
+          'clock'
+        )
+      ),
+      cert.configured &&
+        h(
+          'div',
+          { class: 'ext-api-banner-tags' },
+          h('span', { class: 'line-row-sub' }, 'Nr seryjny:'),
+          h('code', { class: 'ext-api-code' }, cert.serial || '')
+        ),
+      h(
+        'div',
+        { class: 'form-grid' },
+        field('Certyfikat Typ 2 (.pem)', certInput),
+        field('Klucz prywatny (.pem)', keyInput)
+      ),
+      h(
+        'div',
+        { class: 'settings-adv-foot' },
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-soft btn-sm',
+            disabled: ksefState.certBusy,
+            onclick: () => uploadOfflineCert(certInput.files?.[0], keyInput.files?.[0])
+          },
+          icon('upload', 13),
+          'Wgraj PEM'
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-soft btn-sm',
+            disabled: ksefState.certBusy,
+            onclick: generateTestOfflineCert
+          },
+          icon('wand', 13),
+          'Generuj testowy (ECDSA)'
+        ),
+        cert.configured &&
+          h(
+            'button',
+            { type: 'button', class: 'btn btn-ghost btn-sm', disabled: ksefState.certBusy, onclick: removeOfflineCert },
+            icon('trash', 13),
+            'Usuń'
+          ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-primary btn-sm',
+            style: { marginLeft: 'auto' },
+            disabled: ksefState.retryBusy || pendingCount === 0,
+            onclick: retryOfflineKsef
+          },
+          icon('refresh', 13),
+          ksefState.retryBusy ? 'Dosyłanie...' : `Dosyłaj zaległe (${pendingCount})`
+        )
+      ),
+      ksefState.retryResult &&
+        h(
+          'div',
+          { class: ['test-feedback', ksefState.retryResult.error ? 'tone-warn' : 'tone-ok'] },
+          icon(ksefState.retryResult.error ? 'alertCircle' : 'check', 12),
+          ksefState.retryResult.error || `Wysłano: ${ksefState.retryResult.sent || 0} · Pozostało offline: ${ksefState.retryResult.still_offline || 0}`
+        )
+    );
+
+    const resilienceStrip = h(
+      'div',
+      { class: 'ext-api-banner-tags', style: { padding: '2px 2px' } },
+      badge('SQLite WAL + FULL (odporność na prąd)', 'ok', 'database'),
+      badge('Auto-kopia bazy', 'neutral', 'check'),
+      badge('Deduplikacja kolejki POS', 'neutral', 'monitor'),
+      badge('Auto-fallback offline24', 'neutral', 'shield')
+    );
+
     ksefSlot.replaceChildren(
       h(
         'div',
@@ -827,22 +1027,455 @@ export async function mountSettingsContent(root, { inModal = false } = {}) {
             ksefState.saving ? 'Zapisywanie...' : 'Zapisz KSeF'
           )
         )
+      ),
+      offlineCertBox,
+      resilienceStrip
+    );
+  }
+
+  const SCOPE_LABELS = {
+    'read:stock': 'Magazyn',
+    'read:sales': 'Sprzedaż',
+    'read:orders': 'Zamówienia',
+    'read:invoices': 'Faktury',
+    'read:suppliers': 'Dostawcy',
+    'write:pos': 'Kasa POS (zapis)'
+  };
+
+  async function refreshExtApi() {
+    extApiData = await api.get('/api-keys');
+    paintTabs();
+    paintExtApi();
+  }
+
+  async function copyText(text, okMsg = 'Skopiowano') {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(okMsg, 'ok');
+    } catch {
+      toast('Zaznacz i skopiuj ręcznie', 'warn');
+    }
+  }
+
+  async function createExtKey() {
+    const cleanName = extState.name.trim();
+    if (!cleanName) {
+      toast('Wpisz nazwę klucza API', 'crit');
+      return;
+    }
+    if (!extState.scopes.size) {
+      toast('Wybierz co najmniej jedno uprawnienie', 'crit');
+      return;
+    }
+    extState.creating = true;
+    paintExtApi();
+    try {
+      const res = await api.post('/api-keys', {
+        name: cleanName,
+        scopes: [...extState.scopes],
+        shop_id: extState.shopId ? Number(extState.shopId) : null
+      });
+      extState.name = '';
+      extState.revealedKey = {
+        name: res?.item?.name || cleanName,
+        secret: res?.secret_key || ''
+      };
+      await refreshExtApi();
+      toast('Wygenerowano klucz API', 'ok');
+    } catch (err) {
+      toastError(err);
+    } finally {
+      extState.creating = false;
+      paintExtApi();
+    }
+  }
+
+  async function revokeExtKey(keyId) {
+    extState.busyKeyId = keyId;
+    paintExtApi();
+    try {
+      await api.post(`/api-keys/${keyId}/revoke`, {});
+      await refreshExtApi();
+      toast('Unieważniono klucz API');
+    } catch (err) {
+      toastError(err);
+    } finally {
+      extState.busyKeyId = null;
+      paintExtApi();
+    }
+  }
+
+  async function deleteExtKey(keyId) {
+    extState.busyKeyId = keyId;
+    paintExtApi();
+    try {
+      await api.del(`/api-keys/${keyId}`);
+      await refreshExtApi();
+      toast('Usunięto klucz API');
+    } catch (err) {
+      toastError(err);
+    } finally {
+      extState.busyKeyId = null;
+      paintExtApi();
+    }
+  }
+
+  async function testExtPing() {
+    extState.pinging = true;
+    extState.pingResult = null;
+    paintExtApi();
+    try {
+      const headers = {};
+      if (extState.revealedKey?.secret) {
+        headers.Authorization = `Bearer ${extState.revealedKey.secret}`;
+      }
+      const res = await fetch('/api/v1/ping', { headers });
+      const body = await res.json().catch(() => ({}));
+      extState.pingResult = {
+        status: res.status,
+        ok: res.ok,
+        detail: res.ok
+          ? `200 OK · ${body.key_name || 'połączono'}`
+          : `${res.status} · ${body.detail || res.statusText}`
+      };
+    } catch (err) {
+      extState.pingResult = { status: 0, ok: false, detail: err?.message || 'Błąd połączenia' };
+    } finally {
+      extState.pinging = false;
+      paintExtApi();
+    }
+  }
+
+  function paintExtApi() {
+    const status = extApiData?.status || {};
+    const items = extApiData?.items || [];
+    const shops = extApiData?.shops || [];
+    const scopesList = status.scopes?.length
+      ? status.scopes
+      : Object.entries(SCOPE_LABELS).map(([id, label]) => ({ id, label, method: id.startsWith('write') ? 'POST' : 'GET', path: `/api/v1/${id.split(':')[1]}` }));
+    const available = Boolean(status.available);
+    const addr = `${status.bind_host || '127.0.0.1'}:${status.port || 8000}`;
+
+    const statusBanner = h(
+      'div',
+      { class: ['ext-api-banner', available ? 'is-open' : 'is-locked'] },
+      h(
+        'div',
+        { class: 'ext-api-banner-ic' },
+        icon(available ? 'globe' : 'lock', 18)
+      ),
+      h(
+        'div',
+        { class: 'ext-api-banner-main' },
+        h(
+          'div',
+          { class: 'ext-api-banner-title-row' },
+          h('strong', null, available ? 'API zewnętrzne aktywne' : 'Dostęp zewnętrzny zablokowany'),
+          badge(available ? `Sieć: ${addr}` : `Lokalnie: ${addr}`, available ? 'ok' : 'warn', available ? 'check' : 'lock')
+        ),
+        h(
+          'div',
+          { class: 'ext-api-banner-tags' },
+          !available && h('span', { class: 'ext-api-env-tag' }, 'Wymaga wystawienia:'),
+          !available && h('code', { class: 'ext-api-code' }, 'STOK_HOST=0.0.0.0'),
+          !available && h('span', { class: 'ext-api-env-tag' }, 'lub'),
+          !available && h('code', { class: 'ext-api-code' }, 'STOK_EXTERNAL_API_ENABLED=1'),
+          available && h('code', { class: 'ext-api-code' }, `${status.base_url || '/api/v1'}`),
+          h(
+            'a',
+            { class: 'ext-api-docs-link', href: '/docs', target: '_blank', rel: 'noopener' },
+            icon('externalLink', 12),
+            'Swagger /docs'
+          )
+        )
+      )
+    );
+
+    const revealedBox = extState.revealedKey?.secret
+      ? h(
+          'div',
+          { class: 'ext-api-reveal' },
+          h(
+            'div',
+            { class: 'ext-api-reveal-head' },
+            h('strong', null, `Nowy klucz: ${extState.revealedKey.name}`),
+            badge('Zapisz teraz, pokaże się raz', 'warn', 'key')
+          ),
+          h('code', { class: 'ext-api-secret' }, extState.revealedKey.secret),
+          h(
+            'div',
+            { class: 'chip-group' },
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-primary btn-sm',
+                onclick: () => copyText(extState.revealedKey.secret, 'Skopiowano klucz API')
+              },
+              icon('copy', 13),
+              'Kopiuj klucz'
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-soft btn-sm',
+                onclick: () => copyText(`curl -H "Authorization: Bearer ${extState.revealedKey.secret}" http://${addr}/api/v1/products`, 'Skopiowano komendę curl')
+              },
+              icon('code', 13),
+              'Kopiuj curl'
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-ghost btn-sm',
+                style: { marginLeft: 'auto' },
+                onclick: () => {
+                  extState.revealedKey = null;
+                  paintExtApi();
+                }
+              },
+              'Gotowe'
+            )
+          )
+        )
+      : null;
+
+    const createBox = h(
+      'div',
+      { class: 'settings-quick-box' },
+      h(
+        'div',
+        { class: 'settings-ksef-head' },
+        h('div', { class: 'chip-group' }, icon('key', 15), h('strong', { style: { fontSize: '13.5px' } }, 'Nowy klucz dostępu')),
+        h('span', { class: 'line-row-sub' }, `${extState.scopes.size} ${fmt.plural(extState.scopes.size, 'uprawnienie', 'uprawnienia', 'uprawnień')}`)
+      ),
+      h(
+        'div',
+        { class: 'form-grid' },
+        field(
+          'Nazwa integracji',
+          h('input', {
+            type: 'text',
+            class: 'input',
+            placeholder: 'np. Księgowość, Sklep WWW, Raporty BI',
+            value: extState.name,
+            oninput: (e) => { extState.name = e.target.value; },
+            onkeydown: (e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                createExtKey();
+              }
+            }
+          })
+        ),
+        field(
+          'Zakres sklepów',
+          h(
+            'select',
+            {
+              class: 'select',
+              value: extState.shopId,
+              onchange: (e) => { extState.shopId = e.target.value; }
+            },
+            h('option', { value: '' }, 'Wszystkie sklepy'),
+            shops.map((s, idx) => h('option', { value: String(s.id), selected: String(s.id) === String(extState.shopId) }, `#${idx + 1} ${s.name}`))
+          )
+        )
+      ),
+      h(
+        'div',
+        { class: 'field' },
+        h('span', { class: 'field-label' }, 'Uprawnienia (scopes)'),
+        h(
+          'div',
+          { class: 'chip-group' },
+          scopesList.map((sc) => {
+            const on = extState.scopes.has(sc.id);
+            return h(
+              'button',
+              {
+                type: 'button',
+                class: 'chip chip-xs',
+                'aria-pressed': String(on),
+                title: `${sc.method} ${sc.path}`,
+                onclick: () => {
+                  if (on) extState.scopes.delete(sc.id);
+                  else extState.scopes.add(sc.id);
+                  paintExtApi();
+                }
+              },
+              on && icon('check', 12),
+              SCOPE_LABELS[sc.id] || sc.label
+            );
+          })
+        )
+      ),
+      h(
+        'div',
+        { class: 'settings-adv-foot' },
+        h(
+          'button',
+          { type: 'button', class: 'btn btn-soft btn-sm', disabled: extState.pinging, onclick: testExtPing },
+          icon('zap', 13),
+          extState.pinging ? 'Sprawdzanie...' : 'Sprawdź /api/v1/ping'
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-primary btn-sm',
+            style: { marginLeft: 'auto' },
+            disabled: extState.creating,
+            onclick: createExtKey
+          },
+          icon('plus', 13),
+          extState.creating ? 'Tworzenie...' : 'Wygeneruj klucz'
+        )
+      ),
+      extState.pingResult &&
+        h(
+          'div',
+          { class: ['test-feedback', extState.pingResult.ok ? 'tone-ok' : 'tone-warn'] },
+          icon(extState.pingResult.ok ? 'check' : 'lock', 12),
+          extState.pingResult.detail
+        )
+    );
+
+    const keysList = h(
+      'div',
+      { class: 'ext-api-list' },
+      h(
+        'div',
+        { class: 'ext-api-subhead' },
+        h('span', null, `Klucze (${items.length})`),
+        h('span', { class: 'line-row-sub' }, 'Autoryzacja: Authorization: Bearer lub X-API-Key')
+      ),
+      !items.length
+        ? h('div', { class: 'ext-api-empty' }, 'Brak wygenerowanych kluczy API')
+        : items.map((k) => {
+            const busy = extState.busyKeyId === k.id;
+            return h(
+              'div',
+              { class: ['ext-api-row', !k.active && 'is-revoked'] },
+              h(
+                'div',
+                { class: 'ext-api-row-main' },
+                h(
+                  'div',
+                  { class: 'ext-api-row-top' },
+                  h('strong', null, k.name),
+                  k.shop_id ? shopNumBadge(k.shop_id, { compact: true }) : badge('Wszystkie', 'neutral'),
+                  h('code', { class: 'ext-api-prefix' }, `${k.key_prefix}...`),
+                  badge(k.active ? 'Aktywny' : 'Unieważniony', k.active ? 'ok' : 'neutral')
+                ),
+                h(
+                  'div',
+                  { class: 'ext-api-row-scopes' },
+                  (k.scopes || []).map((sc) => h('span', { class: 'ext-api-scope-tag' }, SCOPE_LABELS[sc] || sc)),
+                  h('span', { class: 'line-row-sub' }, `${fmt.num(k.request_count || 0)} zapytań`)
+                )
+              ),
+              h(
+                'div',
+                { class: 'chip-group' },
+                k.active &&
+                  h(
+                    'button',
+                    { type: 'button', class: 'btn btn-soft btn-sm', disabled: busy, onclick: () => revokeExtKey(k.id) },
+                    'Unieważnij'
+                  ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: 'btn btn-ghost btn-icon',
+                    title: 'Usuń klucz',
+                    'aria-label': 'Usuń klucz',
+                    disabled: busy,
+                    onclick: () => deleteExtKey(k.id)
+                  },
+                  icon('trash', 14)
+                )
+              )
+            );
+          })
+    );
+
+    const endpointsStrip = h(
+      'div',
+      { class: 'ext-api-endpoints' },
+      scopesList.map((sc) =>
+        h(
+          'div',
+          { class: 'ext-api-ep' },
+          h('span', { class: ['ext-api-method', sc.method === 'POST' && 'is-post'] }, sc.method),
+          h('code', null, sc.path),
+          h('span', { class: 'ext-api-ep-scope' }, sc.id)
+        )
+      )
+    );
+
+    mount(extApiSlot, statusBanner, revealedBox, createBox, keysList, endpointsStrip);
+  }
+
+  function paintTabs() {
+    const extAvail = Boolean(extApiData?.status?.available);
+    const tabs = [
+      { id: 'general', label: 'Ogólne i AI', ic: 'settings' },
+      { id: 'ksef', label: 'KSeF 2.0', ic: 'fileText' },
+      { id: 'api', label: 'API zewnętrzne', ic: extAvail ? 'globe' : 'lock' }
+    ];
+    tabsSlot.replaceChildren(
+      h(
+        'div',
+        { class: 'settings-tabs', role: 'tablist' },
+        tabs.map((t) =>
+          h(
+            'button',
+            {
+              type: 'button',
+              role: 'tab',
+              class: ['settings-tab', activeTab === t.id && 'is-active'],
+              'aria-selected': String(activeTab === t.id),
+              onclick: () => {
+                activeTab = t.id;
+                paintTabs();
+                syncTabVisibility();
+              }
+            },
+            icon(t.ic, 14),
+            t.label
+          )
+        )
       )
     );
   }
 
+  function syncTabVisibility() {
+    generalPanel.hidden = activeTab !== 'general';
+    ksefPanel.hidden = activeTab !== 'ksef';
+    extApiSlot.hidden = activeTab !== 'api';
+  }
+
   function paintAll() {
+    paintTabs();
     paintMode();
     paintQuickBox();
     paintSavedKeys();
     paintKsef();
     paintAdvanced();
     paintDbStatus();
+    paintExtApi();
+    syncTabVisibility();
   }
 
+  generalPanel.replaceChildren(modeSlot, quickSlot, savedSlot, advSlot, dbSlot);
+  ksefPanel.replaceChildren(ksefSlot);
   paintAll();
 
-  const content = h('div', { class: 'settings-compact' }, modeSlot, quickSlot, savedSlot, ksefSlot, advSlot, dbSlot);
+  const content = h('div', { class: 'settings-compact' }, tabsSlot, generalPanel, ksefPanel, extApiSlot);
 
   if (inModal) {
     root.replaceChildren(content);
