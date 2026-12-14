@@ -12,9 +12,10 @@ import sprzedaz from './views/sprzedaz.js';
 import faktury from './views/faktury.js';
 import dostawcy from './views/dostawcy.js';
 import importView from './views/import.js';
+import ustawienia from './views/ustawienia.js';
 
 const navViews = [pulpit, magazyn, zamowienia, dostawy, sprzedaz, faktury, dostawcy];
-const allViews = [...navViews, importView];
+const allViews = [...navViews, importView, ustawienia];
 const main = document.getElementById('main');
 const pillNav = document.getElementById('pill-nav');
 const shopSlot = document.getElementById('shop-switcher');
@@ -43,7 +44,9 @@ function paintNav() {
 
 function paintRight() {
   const isDark = store.theme === 'dark';
-  const onImport = currentView().id === 'import';
+  const activeId = currentView().id;
+  const onImport = activeId === 'import';
+  const onSettings = activeId === 'ustawienia';
   rightSlot.replaceChildren(
     h(
       'button',
@@ -55,6 +58,18 @@ function paintRight() {
       },
       icon('upload', 15),
       'Import'
+    ),
+    h(
+      'button',
+      {
+        type: 'button',
+        class: ['icon-pill', onSettings && 'is-active'],
+        title: 'Ustawienia',
+        'aria-label': 'Ustawienia',
+        'aria-current': onSettings ? 'page' : null,
+        onclick: () => navigateTo('ustawienia')
+      },
+      icon('settings', 16)
     ),
     h(
       'button',

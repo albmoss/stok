@@ -4,9 +4,7 @@ import sqlite3
 from collections import Counter
 from dataclasses import dataclass
 
-import httpx
-
-from . import db
+from . import db, llm_providers
 from .config import Settings, get_settings
 from .textutil import fold, tokens
 
@@ -741,22 +739,11 @@ def categorize_text(
 
 
 def _extract_json_payload(raw_text: str) -> list[dict]:
-    text = (raw_text or "").strip()
-    if not text:
-        return []
-    if text.startswith("```"):
-        text = re.sub(r"^```(?:json)?\s*", "", text)
-        text = re.sub(r"\s*```$", "", text).strip()
-    try:
-        parsed = json.loads(text)
-    except ValueError:
-        match = re.search(r"(\[.*\]|\{.*\})", text, re.DOTALL)
-        if not match:
-            return []
-        try:
-            parsed = json.loads(match.group(1))
-        except ValueError:
-            return []
+    parsed = llm_providers.extract_json(raw_text)
+    return _unwrap_llm_items(parsed)
+
+
+def _unwrap_llm_items(parsed: dict | list | None) -> list[dict]:
     if isinstance(parsed, dict):
         for key in ("items", "results", "categories", "data"):
             val = parsed.get(key)
@@ -796,55 +783,18 @@ def call_llm_batch(
     if not items:
         return []
     cfg = settings or get_settings()
-    if not cfg.gemini_api_key and not cfg.llm_api_key:
+    provider, _ = llm_providers.resolve_provider(cfg)
+    if provider == "none":
         return []
     prompt = _build_llm_prompt(items, allowed_categories)
     try:
-        with httpx.Client(timeout=20.0) as client:
-            if cfg.gemini_api_key:
-                url = (
-                    f"https://generativelanguage.googleapis.com/v1beta/models/"
-                    f"{cfg.gemini_model}:generateContent?key={cfg.gemini_api_key}"
-                )
-                body = {
-                    "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {
-                        "temperature": 0.0,
-                        "responseMimeType": "application/json",
-                    },
-                }
-                resp = client.post(url, json=body)
-                resp.raise_for_status()
-                data = resp.json()
-                candidates = data.get("candidates") or []
-                if not candidates:
-                    return []
-                parts = (candidates[0].get("content") or {}).get("parts") or []
-                raw_text = "".join(str(p.get("text") or "") for p in parts)
-                return _extract_json_payload(raw_text)
-
-            base = (cfg.llm_base_url or "https://api.openai.com/v1").rstrip("/")
-            url = f"{base}/chat/completions"
-            headers = {"Authorization": f"Bearer {cfg.llm_api_key}"}
-            body = {
-                "model": cfg.llm_model,
-                "temperature": 0.0,
-                "messages": [
-                    {
-                        "role": "system",
-                        "content": "You classify Polish retail products into a fixed taxonomy and reply only with JSON.",
-                    },
-                    {"role": "user", "content": prompt},
-                ],
-            }
-            resp = client.post(url, headers=headers, json=body)
-            resp.raise_for_status()
-            data = resp.json()
-            choices = data.get("choices") or []
-            if not choices:
-                return []
-            raw_text = str((choices[0].get("message") or {}).get("content") or "")
-            return _extract_json_payload(raw_text)
+        parsed = llm_providers.generate_json(
+            prompt,
+            cfg,
+            system_prompt="You classify Polish retail products into a fixed taxonomy and reply only with JSON.",
+            timeout=20.0,
+        )
+        return _unwrap_llm_items(parsed)
     except Exception:
         return []
 

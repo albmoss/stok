@@ -283,3 +283,30 @@ class ImportCommit(BaseModel):
 
 class SampleKey(BaseModel):
     key: str
+
+
+LlmProviderChoice = Literal["none", "auto", "gemini", "anthropic", "openai", "custom"]
+LlmKeyProvider = Literal["gemini", "anthropic", "openai", "custom"]
+
+
+class SettingsUpdate(BaseModel):
+    llm_provider: LlmProviderChoice | None = None
+    gemini_api_key: str | None = Field(default=None, max_length=512)
+    gemini_model: str | None = Field(default=None, max_length=128)
+    anthropic_api_key: str | None = Field(default=None, max_length=512)
+    anthropic_model: str | None = Field(default=None, max_length=128)
+    openai_api_key: str | None = Field(default=None, max_length=512)
+    openai_model: str | None = Field(default=None, max_length=128)
+    custom_llm_api_key: str | None = Field(default=None, max_length=512)
+    custom_llm_base_url: str | None = Field(default=None, max_length=512)
+    custom_llm_model: str | None = Field(default=None, max_length=128)
+    clear_keys: list[LlmKeyProvider] = Field(default_factory=list)
+
+
+class TestLlmRequest(BaseModel):
+    provider: LlmProviderChoice | None = None
+
+
+class ScanSampleRequest(BaseModel):
+    doc_kind: Literal["invoice", "receipt", "order"] = "invoice"
+    shop_id: int | None = None

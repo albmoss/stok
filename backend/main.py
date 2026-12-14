@@ -9,8 +9,8 @@ from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import categorizer, db, forecast, normalizer, outbox, queries, samples
-from .config import FRONTEND_DIR, get_settings
+from . import categorizer, db, forecast, llm_providers, normalizer, outbox, queries, samples, scanner, settings_store
+from .config import DEFAULT_ENV_PATH, FRONTEND_DIR, get_settings
 from .schemas import (
     AutoCategorizeRequest,
     BulkCategoryRequest,
@@ -31,10 +31,13 @@ from .schemas import (
     SaleCreate,
     SalesRepCreate,
     SampleKey,
+    ScanSampleRequest,
+    SettingsUpdate,
     ShopScope,
     ShopSwitch,
     StockPatch,
     SupplierCreate,
+    TestLlmRequest,
 )
 
 for _type, _ext in (
@@ -527,6 +530,85 @@ def events(limit: int = Query(default=30, ge=1, le=200), conn=Conn):
     return outbox.list_events(conn, selected(conn), limit=limit)
 
 
+@api.get("/settings")
+def get_settings_api(request: Request, conn=Conn):
+    return settings_store.get_settings_payload(conn, request.app.state.db_path, request.app.state.env_path)
+
+
+@api.put("/settings")
+def put_settings_api(body: SettingsUpdate, request: Request, conn=Conn):
+    updated = settings_store.apply_settings_update(
+        request.app.state.env_path,
+        body.model_dump(exclude_unset=True),
+    )
+    return settings_store.get_settings_payload(
+        conn,
+        request.app.state.db_path,
+        request.app.state.env_path,
+        settings=updated,
+    )
+
+
+@api.post("/settings/test-llm")
+async def test_settings_llm(body: TestLlmRequest | None = None):
+    provider = body.provider if body is not None else None
+    return await run_in_threadpool(llm_providers.test_connection, None, provider)
+
+
+def _scan_document_sync(
+    db_path: Path,
+    filename: str,
+    content_type: str | None,
+    data: bytes,
+    doc_kind: str,
+    shop_id: int | None,
+) -> dict:
+    conn = db.connect(db_path)
+    try:
+        target_shop = resolve_write_shop(conn, shop_id)
+        return scanner.scan_document(conn, target_shop, filename, content_type, data, doc_kind=doc_kind)
+    finally:
+        conn.close()
+
+
+@api.post("/documents/scan")
+async def scan_document_api(request: Request):
+    form = await request.form()
+    upload = form.get("file")
+    if upload is None or not hasattr(upload, "read"):
+        raise db.InputError("Brak pliku w polu file")
+    data = await upload.read()
+    if not data:
+        raise db.InputError("Plik jest pusty")
+    if len(data) > scanner.MAX_SCAN_BYTES:
+        raise db.InputError("Plik jest większy niż 10 MB")
+    filename = upload.filename or "dokument.jpg"
+    content_type = getattr(upload, "content_type", None)
+    raw_kind = str(form.get("doc_kind") or "auto").strip().lower()
+    raw_shop = form.get("shop_id")
+    shop_id: int | None = None
+    if raw_shop is not None and str(raw_shop).strip():
+        try:
+            shop_id = int(str(raw_shop).strip())
+        except ValueError as exc:
+            raise db.InputError("Nieprawidłowy identyfikator sklepu") from exc
+    return await run_in_threadpool(
+        _scan_document_sync,
+        request.app.state.db_path,
+        filename,
+        content_type,
+        data,
+        raw_kind,
+        shop_id,
+    )
+
+
+@api.post("/documents/scan-sample")
+def scan_sample_api(body: ScanSampleRequest, conn=Conn):
+    shop_id = resolve_write_shop(conn, body.shop_id)
+    return scanner.scan_sample_document(conn, shop_id, doc_kind=body.doc_kind)
+
+
 def _error(status: int):
     async def handler(request: Request, exc: Exception):
         return JSONResponse(status_code=status, content={"detail": str(exc)})
@@ -556,7 +638,11 @@ def _frontend_routes(app: FastAPI) -> None:
         return JSONResponse(status_code=404, content={"detail": "Not Found"})
 
 
-def create_app(db_path: Path | str | None = None, frontend_dir: Path | str | None = None) -> FastAPI:
+def create_app(
+    db_path: Path | str | None = None,
+    frontend_dir: Path | str | None = None,
+    env_path: Path | str | None = None,
+) -> FastAPI:
     settings = get_settings()
     path = Path(db_path) if db_path else settings.db_path
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -580,6 +666,7 @@ def create_app(db_path: Path | str | None = None, frontend_dir: Path | str | Non
     app = FastAPI(title="Stok", version="0.3.0", lifespan=lifespan)
     app.state.db_path = path
     app.state.frontend_dir = Path(frontend_dir) if frontend_dir else FRONTEND_DIR
+    app.state.env_path = Path(env_path) if env_path else DEFAULT_ENV_PATH
     app.state.outbox_worker = worker
     app.add_exception_handler(db.NotFoundError, _error(404))
     app.add_exception_handler(db.ConflictError, _error(409))

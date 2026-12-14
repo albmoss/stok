@@ -60,7 +60,7 @@ export function clearToasts() {
   toastStack()?.replaceChildren();
 }
 
-export function openModal({ title, body, footer = null, wide = false, small = false, onClose = null }) {
+export function openModal({ title, body, footer = null, headAction = null, wide = false, small = false, onClose = null }) {
   const dlg = h(
     'dialog',
     { class: ['modal', wide && 'modal-wide', small && 'modal-sm'] },
@@ -69,14 +69,19 @@ export function openModal({ title, body, footer = null, wide = false, small = fa
       { class: 'modal-head' },
       h('h2', { class: 'modal-title' }, title),
       h(
-        'button',
-        {
-          type: 'button',
-          class: 'btn btn-ghost btn-icon',
-          'aria-label': 'Zamknij',
-          onclick: () => close()
-        },
-        icon('x', 16)
+        'div',
+        { class: 'modal-head-right' },
+        headAction,
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-ghost btn-icon',
+            'aria-label': 'Zamknij',
+            onclick: () => close()
+          },
+          icon('x', 16)
+        )
       )
     ),
     h('div', { class: 'modal-body' }, body),

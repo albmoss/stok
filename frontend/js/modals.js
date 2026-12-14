@@ -2,8 +2,539 @@ import { h, fmt, isoDate, addDays, round2, toNum } from './dom.js';
 import { icon } from './icons.js';
 import { api, qs } from './api.js';
 import { store, emit, navigateTo, isMultiShop, selectedShops } from './store.js';
-import { PAYMENT, POS_MODEL_PRESETS, POS_PROTOCOL_PRESETS } from './labels.js';
+import { PAYMENT, INVOICE_TYPE, POS_MODEL_PRESETS, POS_PROTOCOL_PRESETS } from './labels.js';
 import { badge, field, openModal, confirmDialog, toast, toastError, productSearchPicker } from './ui.js';
+
+function matchSupplierId(suppliers, prefill) {
+  if (!prefill || !Array.isArray(suppliers) || !suppliers.length) return '';
+  if (prefill.supplier_id != null) {
+    const byId = suppliers.find((s) => String(s.id) === String(prefill.supplier_id));
+    if (byId) return String(byId.id);
+  }
+  const cleanNip = String(prefill.counterparty_nip || '').replace(/\D+/g, '');
+  if (cleanNip) {
+    const byNip = suppliers.find((s) => String(s.nip || '').replace(/\D+/g, '') === cleanNip);
+    if (byNip) return String(byNip.id);
+  }
+  const party = String(prefill.counterparty || '').trim().toLowerCase();
+  if (party) {
+    const byName = suppliers.find((s) => {
+      const n = String(s.name || '').trim().toLowerCase();
+      return n && (n === party || n.includes(party) || party.includes(n));
+    });
+    if (byName) return String(byName.id);
+  }
+  return '';
+}
+
+function scanPrefillBanner(prefill, unmatchedNames = []) {
+  if (!prefill) return null;
+  const label = prefill.doc_number
+    ? `Wczytano ze skanu: ${prefill.doc_number}`
+    : 'Wczytano ze skanu dokumentu';
+  return h(
+    'div',
+    { class: 'scan-prefill-wrap' },
+    h(
+      'div',
+      { class: 'summary-strip' },
+      h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '8px', fontWeight: '600' } }, icon('camera', 15), label),
+      badge('Zweryfikuj przed zapisem', 'accent')
+    ),
+    unmatchedNames.length > 0 &&
+      h(
+        'div',
+        { class: 'warn-box' },
+        h('span', null, `Niedopasowane pozycje z kartoteki (${unmatchedNames.length}): ${unmatchedNames.slice(0, 5).join(', ')}${unmatchedNames.length > 5 ? '...' : ''}`)
+      )
+  );
+}
+
+function scanTriggerButton(defaultKind, targetForm, getClose) {
+  return h(
+    'button',
+    {
+      type: 'button',
+      class: 'btn btn-soft btn-sm',
+      onclick: () => {
+        getClose()?.();
+        openScanDocumentModal({ defaultKind, targetForm });
+      }
+    },
+    icon('camera', 14),
+    'Wczytaj ze zdjęcia'
+  );
+}
+
+function formatBytes(bytes) {
+  const n = Number(bytes) || 0;
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  if (n >= 1024) return `${Math.round(n / 1024)} KB`;
+  return `${n} B`;
+}
+
+function scanDocLabel(ext) {
+  if (!ext) return 'Dokument';
+  if (ext.doc_kind === 'invoice') {
+    const info = INVOICE_TYPE[ext.doc_type];
+    return info ? `Faktura ${info.label}` : 'Faktura';
+  }
+  if (ext.doc_kind === 'receipt') return 'Paragon / sprzedaż';
+  if (ext.doc_kind === 'order') return 'Zamówienie / dostawa';
+  return 'Dokument';
+}
+
+export function openScanDocumentModal({ defaultKind = 'auto', onApply = null, targetForm = null } = {}) {
+  const DOC_KINDS = [
+    { id: 'auto', label: 'Automatycznie' },
+    { id: 'invoice', label: 'Faktura (FZ/FS)' },
+    { id: 'receipt', label: 'Paragon / sprzedaż' },
+    { id: 'order', label: 'Zamówienie / dostawa' }
+  ];
+
+  const state = {
+    docKind: DOC_KINDS.some((k) => k.id === defaultKind) ? defaultKind : 'auto',
+    file: null,
+    previewUrl: null,
+    busy: false,
+    result: null,
+    error: null
+  };
+
+  const kindsWrap = h('div', { class: 'chip-group' });
+  const dropSlot = h('div');
+  const actionsSlot = h('div');
+  const resultSlot = h('div');
+  const footerSlot = h('div', { class: 'modal-foot-right' });
+
+  function revokePreview() {
+    if (state.previewUrl) {
+      URL.revokeObjectURL(state.previewUrl);
+      state.previewUrl = null;
+    }
+  }
+
+  function setFile(file) {
+    revokePreview();
+    state.file = file || null;
+    state.error = null;
+    state.result = null;
+    if (file && file.type && file.type.startsWith('image/')) {
+      state.previewUrl = URL.createObjectURL(file);
+    }
+    paintDropzone();
+    paintActions();
+    paintResult();
+  }
+
+  const fileInput = h('input', {
+    type: 'file',
+    accept: 'image/*,.pdf',
+    hidden: true,
+    onchange: (e) => {
+      const f = e.target.files?.[0];
+      if (f) setFile(f);
+      e.target.value = '';
+    }
+  });
+
+  function paintKinds() {
+    kindsWrap.replaceChildren(
+      ...DOC_KINDS.map((k) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'chip',
+            'aria-pressed': String(state.docKind === k.id),
+            onclick: () => {
+              state.docKind = k.id;
+              paintKinds();
+            }
+          },
+          k.label
+        )
+      )
+    );
+  }
+
+  function paintDropzone() {
+    if (!state.file) {
+      const dz = h(
+        'div',
+        {
+          class: 'dropzone scan-dropzone',
+          tabindex: '0',
+          role: 'button',
+          onclick: () => fileInput.click(),
+          onkeydown: (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              fileInput.click();
+            }
+          },
+          ondragover: (e) => {
+            e.preventDefault();
+            dz.classList.add('is-drag');
+          },
+          ondragleave: () => dz.classList.remove('is-drag'),
+          ondrop: (e) => {
+            e.preventDefault();
+            dz.classList.remove('is-drag');
+            const f = e.dataTransfer?.files?.[0];
+            if (f) setFile(f);
+          }
+        },
+        icon('camera', 26),
+        h('div', { class: 'dropzone-title' }, 'Upuść zdjęcie lub skan dokumentu'),
+        h('div', { class: 'dropzone-sub' }, 'JPG, PNG, WEBP lub PDF · faktura, paragon albo dostawa')
+      );
+      dropSlot.replaceChildren(dz);
+      return;
+    }
+
+    dropSlot.replaceChildren(
+      h(
+        'div',
+        { class: 'scan-file-card' },
+        state.previewUrl
+          ? h('img', { class: 'scan-thumb', src: state.previewUrl, alt: state.file.name })
+          : h('div', { class: 'scan-file-icon' }, icon('file', 26)),
+        h(
+          'div',
+          { class: 'scan-file-meta' },
+          h('strong', { class: 'scan-file-name' }, state.file.name),
+          h('span', { class: 'line-row-sub' }, `${formatBytes(state.file.size)}${state.file.type ? ` · ${state.file.type}` : ''}`)
+        ),
+        h(
+          'div',
+          { class: 'chip-group' },
+          h('button', { type: 'button', class: 'btn btn-sm', disabled: state.busy, onclick: () => fileInput.click() }, 'Zmień plik'),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn btn-ghost btn-icon',
+              disabled: state.busy,
+              'aria-label': 'Usuń plik',
+              onclick: () => setFile(null)
+            },
+            icon('x', 14)
+          )
+        )
+      )
+    );
+  }
+
+  async function runScan() {
+    if (!state.file || state.busy) return;
+    state.busy = true;
+    state.error = null;
+    state.result = null;
+    paintDropzone();
+    paintActions();
+    paintResult();
+    try {
+      const fd = new FormData();
+      fd.append('file', state.file);
+      fd.append('doc_kind', state.docKind);
+      if (store.activeShopId) fd.append('shop_id', String(store.activeShopId));
+      const res = await api.post('/documents/scan', fd);
+      state.result = res;
+    } catch (err) {
+      state.error = err?.message || 'Nie udało się odczytać dokumentu';
+    } finally {
+      state.busy = false;
+      paintDropzone();
+      paintActions();
+      paintResult();
+    }
+  }
+
+  async function runSampleScan() {
+    if (state.busy) return;
+    state.busy = true;
+    state.error = null;
+    state.result = null;
+    paintDropzone();
+    paintActions();
+    paintResult();
+    try {
+      const sampleKind = state.docKind === 'auto' ? 'invoice' : state.docKind;
+      const res = await api.post('/documents/scan-sample', {
+        doc_kind: sampleKind,
+        shop_id: store.activeShopId || undefined
+      });
+      state.result = res;
+    } catch (err) {
+      state.error = err?.message || 'Nie udało się uruchomić symulacji skanu';
+    } finally {
+      state.busy = false;
+      paintDropzone();
+      paintActions();
+      paintResult();
+    }
+  }
+
+  function openTargetForm(ext, forceTarget = null) {
+    close();
+    if (onApply) {
+      onApply(ext, state.result);
+      return;
+    }
+    if (forceTarget === 'pz') {
+      openReceiptModal({ prefill: ext });
+      return;
+    }
+    if (targetForm === 'pz' && (ext.doc_kind === 'order' || ext.doc_kind === 'invoice')) {
+      openReceiptModal({ prefill: ext });
+      return;
+    }
+    if (ext.doc_kind === 'receipt') {
+      openSaleModal({ prefill: ext });
+    } else if (ext.doc_kind === 'order') {
+      openOrderModal({ prefill: ext });
+    } else {
+      openInvoiceModal({ prefill: ext });
+    }
+  }
+
+  function paintActions() {
+    actionsSlot.replaceChildren(
+      h(
+        'div',
+        { class: 'scan-actions-row' },
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-primary',
+            disabled: state.busy || !state.file,
+            onclick: runScan
+          },
+          icon('camera', 15),
+          state.busy ? 'Odczytywanie...' : 'Odczytaj dokument'
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-soft',
+            disabled: state.busy,
+            onclick: runSampleScan
+          },
+          icon('wand', 14),
+          'Przykładowy skan (symulacja)'
+        )
+      )
+    );
+  }
+
+  function confidenceBadge(item) {
+    if (!item.product_id) return badge('Pozycja ręczna', 'neutral');
+    const raw = Number(item.match_confidence ?? 0);
+    const pct = Math.round(raw <= 1 ? raw * 100 : raw);
+    if (pct >= 85) return badge(`Dopasowano ${pct}%`, 'ok');
+    if (pct >= 50) return badge(`Sprawdź ${pct}%`, 'warn');
+    return badge(`${pct}%`, 'neutral');
+  }
+
+  function paintFooter() {
+    const ext = state.result?.extracted;
+    if (!ext) {
+      footerSlot.replaceChildren(
+        h('button', { type: 'button', class: 'btn', onclick: () => close() }, 'Zamknij')
+      );
+      return;
+    }
+    const showPzAlt = !onApply && targetForm !== 'pz' && (ext.doc_kind === 'order' || (ext.doc_kind === 'invoice' && ext.doc_type === 'purchase'));
+    footerSlot.replaceChildren(
+      h('button', { type: 'button', class: 'btn', onclick: () => close() }, 'Zamknij'),
+      showPzAlt &&
+        h(
+          'button',
+          { type: 'button', class: 'btn btn-soft', onclick: () => openTargetForm(ext, 'pz') },
+          icon('inbox', 14),
+          'Otwórz jako PZ'
+        ),
+      h(
+        'button',
+        { type: 'button', class: 'btn btn-primary', onclick: () => openTargetForm(ext) },
+        icon('check', 14),
+        'Otwórz w formularzu do zatwierdzenia'
+      )
+    );
+  }
+
+  function paintResult() {
+    paintFooter();
+    if (state.busy) {
+      resultSlot.replaceChildren(
+        h('div', { class: 'loading-state', style: { padding: '22px' } }, h('div', { class: 'spinner' }), h('span', null, 'Odczytywanie pozycji z dokumentu...'))
+      );
+      return;
+    }
+    if (state.error) {
+      resultSlot.replaceChildren(h('div', { class: 'warn-box' }, h('span', null, state.error)));
+      return;
+    }
+    const res = state.result;
+    if (!res) {
+      resultSlot.replaceChildren();
+      return;
+    }
+    if (res.requires_api_key) {
+      resultSlot.replaceChildren(
+        h(
+          'div',
+          { class: 'scan-keyless-box' },
+          h(
+            'div',
+            { class: 'scan-keyless-head' },
+            badge('Tryb lokalny (bez klucza)', 'ok', 'key'),
+            res.filename && h('span', { class: 'line-row-sub' }, res.filename)
+          ),
+          h(
+            'p',
+            { class: 'scan-keyless-text' },
+            res.message || 'Odczyt zdjęć dokumentów wymaga skonfigurowania opcjonalnego klucza API w Ustawieniach. Możesz też przetestować pełny przepływ na przykładowym skanie.'
+          ),
+          h(
+            'div',
+            { class: 'chip-group' },
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-primary btn-sm',
+                onclick: () => {
+                  close();
+                  navigateTo('ustawienia');
+                }
+              },
+              icon('settings', 14),
+              'Przejdź do Ustawień'
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-soft btn-sm',
+                onclick: runSampleScan
+              },
+              icon('wand', 14),
+              'Wypróbuj symulację'
+            )
+          )
+        )
+      );
+      return;
+    }
+
+    const ext = res.extracted;
+    if (!ext) {
+      resultSlot.replaceChildren(
+        h('div', { class: 'warn-box' }, h('span', null, res.message || 'Nie rozpoznano danych na dokumencie.'))
+      );
+      return;
+    }
+
+    const items = Array.isArray(ext.items) ? ext.items : [];
+    const warnings = Array.isArray(ext.warnings) ? ext.warnings : [];
+    const metaFields = [
+      ext.doc_number && { k: 'Numer', v: ext.doc_number },
+      ext.counterparty && { k: 'Kontrahent', v: ext.counterparty },
+      ext.counterparty_nip && { k: 'NIP', v: ext.counterparty_nip },
+      ext.issue_date && { k: 'Data wystawienia', v: fmt.date(ext.issue_date) },
+      ext.due_date && { k: 'Termin płatności', v: fmt.date(ext.due_date) },
+      ext.payment_method && { k: 'Płatność', v: PAYMENT[ext.payment_method]?.label || ext.payment_method }
+    ].filter(Boolean);
+
+    const modeBadge = res.mode === 'simulation'
+      ? badge('Symulacja (dane ze sklepu)', 'warn', 'wand')
+      : badge(`Vision: ${res.provider || 'LLM'}${res.model ? ` · ${res.model}` : ''}`, 'accent', 'zap');
+
+    resultSlot.replaceChildren(
+      h(
+        'div',
+        { class: 'scan-result-box' },
+        h(
+          'div',
+          { class: 'scan-result-head' },
+          h('div', { class: 'chip-group' }, modeBadge, badge(scanDocLabel(ext), 'neutral')),
+          h('span', { class: 'section-meta' }, `${items.length} ${fmt.plural(items.length, 'pozycja', 'pozycje', 'pozycji')}`)
+        ),
+        metaFields.length > 0 &&
+          h(
+            'div',
+            { class: 'scan-meta-grid' },
+            metaFields.map((m) =>
+              h(
+                'div',
+                { class: 'scan-meta-item' },
+                h('span', { class: 'scan-meta-label' }, m.k),
+                h('strong', { class: 'scan-meta-val' }, m.v)
+              )
+            )
+          ),
+        warnings.length > 0 && h('div', { class: 'warn-box' }, warnings.map((w) => h('span', null, w))),
+        items.length > 0
+          ? h(
+              'div',
+              { class: 'scan-items-list' },
+              items.map((it) =>
+                h(
+                  'div',
+                  { class: 'scan-item-row' },
+                  h(
+                    'div',
+                    { class: 'scan-item-main' },
+                    h('div', { class: 'line-row-name' }, it.matched_name || it.raw_name || 'Pozycja'),
+                    h(
+                      'div',
+                      { class: 'line-row-sub' },
+                      [
+                        it.matched_name && it.raw_name && it.matched_name !== it.raw_name ? `Odczyt: ${it.raw_name}` : null,
+                        it.ean ? `EAN: ${it.ean}` : null
+                      ].filter(Boolean).join(' · ')
+                    )
+                  ),
+                  h(
+                    'div',
+                    { class: 'scan-item-nums num' },
+                    h('strong', null, `${fmt.num(it.qty)} ${it.unit || 'szt'}`),
+                    h('span', { class: 'line-row-sub' }, `${fmt.money(it.unit_price_net)} netto · VAT ${fmt.vat(it.vat_rate)}`)
+                  ),
+                  confidenceBadge(it)
+                )
+              )
+            )
+          : h('div', { class: 'empty-state', style: { padding: '14px' } }, 'Nie wykryto pozycji towarowych')
+      )
+    );
+  }
+
+  paintKinds();
+  paintDropzone();
+  paintActions();
+  paintResult();
+
+  const { close } = openModal({
+    title: 'Skanuj zdjęcie dokumentu',
+    wide: true,
+    body: h(
+      'div',
+      { class: 'view', style: { gap: '14px' } },
+      fileInput,
+      field('Rodzaj dokumentu', kindsWrap),
+      dropSlot,
+      actionsSlot,
+      resultSlot
+    ),
+    footer: footerSlot,
+    onClose: revokePreview
+  });
+}
 
 function shopPickerField(selectedId, onChange) {
   if (!isMultiShop()) return null;
@@ -76,6 +607,14 @@ export function openAddHubModal() {
       ic: 'upload',
       tone: 'ok',
       run: () => navigateTo('import')
+    },
+    {
+      title: 'Skanuj zdjęcie dokumentu',
+      hint: 'Odczytaj fakturę, paragon lub dostawę ze zdjęcia albo PDF',
+      ic: 'camera',
+      tone: 'accent',
+      wide: true,
+      run: () => openScanDocumentModal({ defaultKind: 'auto' })
     }
   ];
 
@@ -89,7 +628,7 @@ export function openAddHubModal() {
           'button',
           {
             type: 'button',
-            class: 'hub-tile',
+            class: ['hub-tile', a.wide && 'hub-tile-wide'],
             onclick: () => {
               close();
               a.run();
@@ -332,31 +871,36 @@ function showEmailDraftModal({ orderNumber, subject, body }) {
   });
 }
 
-export async function openOrderModal({ supplierId = null, orderType = 'supplier', prefillItems = [], fromRefill = false, refillMeta = null } = {}) {
+export async function openOrderModal({ supplierId = null, orderType = 'supplier', prefillItems = [], fromRefill = false, refillMeta = null, prefill = null } = {}) {
   let suppliers = [];
   try {
     const res = await api.get('/suppliers');
     suppliers = res?.items || [];
   } catch {}
 
+  const matchedSupId = supplierId || matchSupplierId(suppliers, prefill) || suppliers[0]?.id || '';
+  const scanRawItems = Array.isArray(prefill?.items) ? prefill.items : [];
+  const unmatchedScanNames = scanRawItems.filter((it) => !it.product_id).map((it) => it.raw_name || 'Pozycja');
+  const sourceItems = prefillItems.length ? prefillItems : scanRawItems.filter((it) => it.product_id);
+
   const state = {
     shopId: refillMeta?.shop_id || store.activeShopId,
     orderType: fromRefill ? 'supplier' : orderType,
-    supplierId: supplierId || suppliers[0]?.id || '',
+    supplierId: matchedSupId,
     salesRepId: '',
-    counterpartyName: '',
-    expectedDate: isoDate(addDays(refillMeta?.lead_time_days || 2)),
-    notes: '',
-    items: (prefillItems || []).map((it) => ({
+    counterpartyName: prefill?.counterparty || '',
+    expectedDate: prefill?.due_date || prefill?.expected_date || isoDate(addDays(refillMeta?.lead_time_days || 2)),
+    notes: prefill?.notes || (prefill?.doc_number ? `Ze skanu: ${prefill.doc_number}` : ''),
+    items: sourceItems.map((it) => ({
       product_id: it.product_id ?? it.id,
-      name: it.name || it.product_name || '',
-      sku: it.sku || '',
+      name: it.matched_name || it.name || it.product_name || it.raw_name || '',
+      sku: it.sku || it.ean || '',
       brand: it.brand || '',
       variant_size: it.variant_size || '',
       pack_size: Number(it.pack_size) || 1,
       unit: it.unit || 'szt',
       qty: Number(it.qty) || Number(it.suggested_order_qty) || Number(it.pack_size) || 1,
-      unit_price: Number(it.unit_price ?? it.purchase_price ?? 0)
+      unit_price: Number(it.unit_price ?? it.unit_price_net ?? it.purchase_price ?? 0)
     }))
   };
 
@@ -645,12 +1189,15 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
       )
     : null;
 
+  let closeModal = null;
   const { close } = openModal({
     title: fromRefill ? `Szkic zamówienia: ${refillMeta?.supplier_name || 'Dostawca'}` : 'Nowe zamówienie',
+    headAction: !fromRefill ? scanTriggerButton('order', 'order', () => closeModal) : null,
     wide: true,
     body: h(
       'div',
       { class: 'view', style: { gap: '14px' } },
+      scanPrefillBanner(prefill, unmatchedScanNames),
       !fromRefill && h(
         'div',
         { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' } },
@@ -671,6 +1218,7 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
       h('button', { type: 'button', class: 'btn btn-primary', onclick: () => submit('sent') }, icon('send', 14), 'Wyślij zamówienie')
     )
   });
+  closeModal = close;
 }
 
 export async function openProductSuppliersModal(product, suppliers = null) {
@@ -1340,7 +1888,7 @@ export function openBulkCategoryModal(productIds, categories = [], onDone = null
   });
 }
 
-export async function openSaleModal({ registers = null } = {}) {
+export async function openSaleModal({ registers = null, prefill = null } = {}) {
   if (!registers) {
     try {
       const res = await api.get('/pos/registers');
@@ -1349,12 +1897,30 @@ export async function openSaleModal({ registers = null } = {}) {
       registers = [];
     }
   }
+  const scanRawItems = Array.isArray(prefill?.items) ? prefill.items : [];
+  const unmatchedScanNames = scanRawItems.filter((it) => !it.product_id).map((it) => it.raw_name || 'Pozycja');
   const state = {
     shopId: store.activeShopId,
     registerId: registers[0]?.id || '',
     cashierName: 'Kasjer 1',
-    paymentMethod: 'card',
-    items: []
+    paymentMethod: prefill?.payment_method && PAYMENT[prefill.payment_method] ? prefill.payment_method : 'card',
+    items: scanRawItems
+      .filter((it) => it.product_id)
+      .map((it) => {
+        const rawVat = Number(it.vat_rate ?? 23);
+        const vatRate = rawVat > 1 ? rawVat / 100 : rawVat;
+        const unitPrice = it.unit_price != null
+          ? round2(Number(it.unit_price))
+          : round2((Number(it.unit_price_net) || 0) * (1 + vatRate));
+        return {
+          product_id: Number(it.product_id),
+          name: it.matched_name || it.raw_name || '',
+          unit: it.unit || 'szt',
+          stock_qty: it.stock_qty ?? null,
+          qty: Number(it.qty) || 1,
+          unit_price: unitPrice
+        };
+      })
   };
 
   const linesWrap = h('div', { class: 'line-items' });
@@ -1397,7 +1963,7 @@ export async function openSaleModal({ registers = null } = {}) {
           return h(
             'div',
             { class: 'line-row' },
-            h('div', { style: { minWidth: '0' } }, h('div', { class: 'line-row-name' }, item.name), h('div', { class: 'line-row-sub' }, `Stan: ${fmt.num(item.stock_qty)} ${item.unit}`)),
+            h('div', { style: { minWidth: '0' } }, h('div', { class: 'line-row-name' }, item.name), h('div', { class: 'line-row-sub' }, item.stock_qty != null ? `Stan: ${fmt.num(item.stock_qty)} ${item.unit}` : item.unit)),
             h('input', {
               type: 'number',
               class: 'line-input',
@@ -1465,12 +2031,15 @@ export async function openSaleModal({ registers = null } = {}) {
   renderPay();
   renderLines();
 
+  let closeModal = null;
   const { close } = openModal({
     title: 'Nowa sprzedaż',
+    headAction: scanTriggerButton('receipt', 'sale', () => closeModal),
     wide: true,
     body: h(
       'div',
       { class: 'view', style: { gap: '14px' } },
+      scanPrefillBanner(prefill, unmatchedScanNames),
       h(
         'div',
         { class: 'form-grid' },
@@ -1498,9 +2067,10 @@ export async function openSaleModal({ registers = null } = {}) {
       h('button', { type: 'button', class: 'btn btn-primary', onclick: save }, icon('check', 14), 'Zapisz paragon')
     )
   });
+  closeModal = close;
 }
 
-export async function openReceiptModal({ suppliers = null } = {}) {
+export async function openReceiptModal({ suppliers = null, prefill = null } = {}) {
   if (!suppliers) {
     try {
       const res = await api.get('/suppliers');
@@ -1509,12 +2079,23 @@ export async function openReceiptModal({ suppliers = null } = {}) {
       suppliers = [];
     }
   }
+  const scanRawItems = Array.isArray(prefill?.items) ? prefill.items : [];
+  const unmatchedScanNames = scanRawItems.filter((it) => !it.product_id).map((it) => it.raw_name || 'Pozycja');
   const state = {
     shopId: store.activeShopId,
-    supplierId: suppliers[0]?.id || '',
-    docNumber: '',
-    notes: '',
-    items: []
+    supplierId: matchSupplierId(suppliers, prefill) || suppliers[0]?.id || '',
+    docNumber: prefill?.doc_number || '',
+    notes: prefill?.notes || (prefill?.counterparty ? `Ze skanu: ${prefill.counterparty}` : ''),
+    items: scanRawItems
+      .filter((it) => it.product_id)
+      .map((it) => ({
+        product_id: Number(it.product_id),
+        name: it.matched_name || it.raw_name || '',
+        sku: it.sku || it.ean || '',
+        unit: it.unit || 'szt',
+        qty: Number(it.qty) || 1,
+        unit_cost: round2(Number(it.unit_price_net ?? it.unit_cost ?? it.unit_price ?? 0))
+      }))
   };
 
   const linesWrap = h('div', { class: 'line-items' });
@@ -1606,12 +2187,15 @@ export async function openReceiptModal({ suppliers = null } = {}) {
 
   renderLines();
 
+  let closeModal = null;
   const { close } = openModal({
     title: 'Przyjęcie dostawy (PZ)',
+    headAction: scanTriggerButton('order', 'pz', () => closeModal),
     wide: true,
     body: h(
       'div',
       { class: 'view', style: { gap: '14px' } },
+      scanPrefillBanner(prefill, unmatchedScanNames),
       h(
         'div',
         { class: 'form-grid' },
@@ -1639,6 +2223,7 @@ export async function openReceiptModal({ suppliers = null } = {}) {
       h('button', { type: 'button', class: 'btn btn-primary', onclick: save }, icon('check', 14), 'Przyjmij PZ')
     )
   });
+  closeModal = close;
 }
 
 export function openSupplierModal() {
@@ -2040,7 +2625,7 @@ export function openRegisterModal() {
   });
 }
 
-export async function openInvoiceModal({ suppliers = null, defaultType = 'purchase' } = {}) {
+export async function openInvoiceModal({ suppliers = null, defaultType = 'purchase', prefill = null } = {}) {
   if (!suppliers) {
     try {
       const res = await api.get('/suppliers');
@@ -2050,22 +2635,37 @@ export async function openInvoiceModal({ suppliers = null, defaultType = 'purcha
     }
   }
   const today = isoDate();
+  const resolvedType = ['purchase', 'sale', 'return'].includes(prefill?.doc_type) ? prefill.doc_type : defaultType;
+  const matchedSupId = matchSupplierId(suppliers, prefill);
+  const matchedSup = suppliers.find((s) => String(s.id) === String(matchedSupId)) || null;
   const state = {
     shopId: store.activeShopId,
-    doc_type: defaultType,
-    supplier_id: '',
-    counterparty: '',
-    counterparty_nip: '',
+    doc_type: resolvedType,
+    supplier_id: matchedSupId,
+    counterparty: prefill?.counterparty || matchedSup?.name || '',
+    counterparty_nip: prefill?.counterparty_nip || matchedSup?.nip || '',
     ksef_number: '',
-    issue_date: today,
-    sale_date: today,
-    due_date: isoDate(addDays(14)),
-    payment_method: 'transfer',
+    issue_date: prefill?.issue_date || today,
+    sale_date: prefill?.issue_date || today,
+    due_date: prefill?.due_date || isoDate(addDays(14)),
+    payment_method: prefill?.payment_method && PAYMENT[prefill.payment_method] ? prefill.payment_method : 'transfer',
     bank_account: '',
-    status: defaultType === 'return' ? 'refunded' : 'unpaid',
-    notes: '',
-    auto_create_receipt: defaultType === 'purchase',
-    items: []
+    status: resolvedType === 'return' ? 'refunded' : 'unpaid',
+    notes: prefill?.notes || (prefill?.doc_number ? `Ze skanu: ${prefill.doc_number}` : ''),
+    auto_create_receipt: resolvedType === 'purchase',
+    items: (prefill?.items || []).map((it) => {
+      const rawVat = Number(it.vat_rate ?? 23);
+      const vatDecimal = rawVat > 1 ? rawVat / 100 : rawVat;
+      return {
+        product_id: it.product_id || null,
+        raw_name: it.matched_name || it.raw_name || '',
+        ean: it.ean || null,
+        qty: Number(it.qty) || 1,
+        unit: it.unit || 'szt',
+        unit_price_net: round2(Number(it.unit_price_net ?? it.unit_price ?? 0)),
+        vat_rate: vatDecimal
+      };
+    })
   };
 
   const linesWrap = h('div', { class: 'line-items' });
@@ -2230,12 +2830,15 @@ export async function openInvoiceModal({ suppliers = null, defaultType = 'purcha
   renderPzOption();
   renderLines();
 
+  let closeModal = null;
   const { close } = openModal({
     title: 'Nowa faktura lub zwrot',
+    headAction: scanTriggerButton('invoice', 'invoice', () => closeModal),
     wide: true,
     body: h(
       'div',
       { class: 'view', style: { gap: '14px' } },
+      scanPrefillBanner(prefill),
       h(
         'div',
         { class: 'form-grid' },
@@ -2277,7 +2880,7 @@ export async function openInvoiceModal({ suppliers = null, defaultType = 'purcha
               }
             },
             h('option', { value: '' }, 'Wpisz ręcznie'),
-            suppliers.map((s) => h('option', { value: String(s.id) }, s.name))
+            suppliers.map((s) => h('option', { value: String(s.id), selected: String(s.id) === String(state.supplier_id) }, s.name))
           )
         ),
         field('Kontrahent', counterpartyInput),
@@ -2346,4 +2949,5 @@ export async function openInvoiceModal({ suppliers = null, defaultType = 'purcha
       h('button', { type: 'button', class: 'btn btn-primary', onclick: save }, 'Zapisz fakturę')
     )
   });
+  closeModal = close;
 }
