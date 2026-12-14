@@ -4,7 +4,7 @@ import { api, qs } from '../api.js';
 import { emit } from '../store.js';
 import { ORDER_STATUS, ORDER_ORIGIN, statusBadge as labelStatus } from '../labels.js';
 import { badge, statusBadge, statPill, pageHeader, shopTag, supplierAvatar, emptyState, confirmDialog, toast, toastError } from '../ui.js';
-import { openConfirmOrderReceiveModal } from '../modals.js';
+import { openConfirmOrderReceiveModal, openOrderModal, openOrderMessageModal } from '../modals.js';
 
 const state = {
   filter: 'all',
@@ -31,15 +31,31 @@ export default {
 
     async function sendOrder(order) {
       const ok = await confirmDialog({
-        title: 'Wyślij zamówienie',
-        message: `Oznaczyć zamówienie ${order.order_number} dla ${order.counterparty_name} jako wysłane?`,
-        confirmLabel: 'Wyślij do dostawcy'
+        title: 'Wyślij zamówienie do dostawcy',
+        message: `Oznaczyć zamówienie ${order.order_number} dla ${order.counterparty_name} jako wysłane i otworzyć treść do skopiowania / wysłania mailem?`,
+        confirmLabel: 'Wyślij i pokaż treść'
       });
       if (!ok) return;
       try {
         await api.patch(`/orders/${order.id}/status`, { status: 'sent' });
         emit('data-changed');
         toast(`Wysłano zamówienie ${order.order_number}`, 'ok');
+        if (order.order_type === 'supplier') {
+          openOrderMessageModal({
+            orderNumber: order.order_number || '',
+            supplierName: order.counterparty_name || '',
+            supplierEmail: order.supplier_email || '',
+            shopName: order.shop_name || 'Sklep',
+            expectedDate: order.expected_date || '',
+            items: (order.items || []).map((it) => ({
+              name: it.product_name || it.name || '',
+              qty: it.qty,
+              unit: it.unit || 'szt',
+              unit_price: it.unit_price
+            })),
+            notes: order.notes || ''
+          });
+        }
       } catch (err) {
         toastError(err);
       }
@@ -125,17 +141,32 @@ export default {
             tone: 'ok',
             onclick: () => { state.filter = state.filter === 'sent' ? 'all' : 'sent'; this.render(root); }
           })
-      ].filter(Boolean)
+      ].filter(Boolean),
+      actions: [
+        h(
+          'button',
+          { type: 'button', class: 'btn btn-primary btn-sm', onclick: () => openOrderModal({ orderType: state.filter === 'customer' ? 'customer' : 'supplier' }) },
+          icon('plus', 14),
+          'Nowe zamówienie'
+        )
+      ]
     });
 
     const filters = [
       { k: 'all', l: 'Wszystkie' },
-      { k: 'supplier', l: 'Do dostawców' },
-      { k: 'customer', l: 'Od klientów' },
+      { k: 'supplier', l: 'Do hurtowni (zatowarowanie)' },
+      { k: 'customer', l: 'Od klientów (na życzenie)' },
       { k: 'draft', l: 'Szkice' },
       { k: 'sent', l: 'Wysłane' },
       { k: 'received', l: 'Przyjęte' }
     ];
+
+    const flowHint = h(
+      'div',
+      { class: 'orders-flow-hint' },
+      h('span', null, h('strong', null, 'Do hurtowni: '), 'Szkic (roboczy) -> Wyślij (mail/SMS) -> Przyjmij dostawę PZ.'),
+      h('span', null, h('strong', null, 'Od klientów: '), 'towar odłożony lub sprowadzany na życzenie klienta w sklepie.')
+    );
 
     const chips = h(
       'div',
@@ -255,8 +286,41 @@ export default {
                   'div',
                   { class: 'exp-right' },
                   h('span', { class: 'exp-amount' }, fmt.money(o.total_pln)),
+                  (o.status === 'draft' || o.status === 'sent') &&
+                    h(
+                      'button',
+                      { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => openOrderModal({ existingOrder: o }) },
+                      icon('pencil', 13),
+                      'Edytuj'
+                    ),
+                  o.order_type === 'supplier' && (o.status === 'draft' || o.status === 'sent') &&
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        class: 'btn btn-ghost btn-sm',
+                        title: 'Podgląd i kopiowanie treści zamówienia (mail / SMS)',
+                        onclick: () =>
+                          openOrderMessageModal({
+                            orderNumber: o.order_number || '',
+                            supplierName: o.counterparty_name || '',
+                            supplierEmail: o.supplier_email || '',
+                            shopName: o.shop_name || 'Sklep',
+                            expectedDate: o.expected_date || '',
+                            items: (o.items || []).map((it) => ({
+                              name: it.product_name || it.name || '',
+                              qty: it.qty,
+                              unit: it.unit || 'szt',
+                              unit_price: it.unit_price
+                            })),
+                            notes: o.notes || ''
+                          })
+                      },
+                      icon('mail', 13),
+                      'Treść'
+                    ),
                   o.status === 'draft' &&
-                    h('button', { type: 'button', class: 'btn btn-primary btn-sm', onclick: () => sendOrder(o) }, icon('send', 13), 'Wyślij do dostawcy'),
+                    h('button', { type: 'button', class: 'btn btn-primary btn-sm', onclick: () => sendOrder(o) }, icon('send', 13), o.order_type === 'supplier' ? 'Wyślij' : 'Potwierdź'),
                   o.status === 'sent' &&
                     h(
                       'button',
@@ -280,6 +344,6 @@ export default {
         )
       : h('div', { class: 'surface' }, emptyState('Brak zamówień w tym widoku'));
 
-    root.replaceChildren(head, chips, list);
+    root.replaceChildren(head, chips, flowHint, list);
   }
 };

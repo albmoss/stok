@@ -4,7 +4,7 @@ import { api, qs } from '../api.js';
 import { consumeIntent } from '../store.js';
 import { PAYMENT, REGISTER_STATUS, statusBadge as labelStatus } from '../labels.js';
 import { badge, statPill, pageHeader, shopTag, emptyState, loadingState, errorState, barChart, salesDayDrawer, paginationBar } from '../ui.js';
-import { openRegisterConnectModal, openAccountingExportModal } from '../modals.js';
+import { openRegisterConnectModal, openAccountingExportModal, openRegisterModal } from '../modals.js';
 
 const state = {
   days: 30,
@@ -245,33 +245,33 @@ export default {
               h(
                 'div',
                 { class: 'pos-card-top' },
-                h('span', { class: 'pos-name' }, r.name),
-                h(
-                  'div',
-                  { class: 'pos-card-top-right' },
-                  badge(st.label, st.tone),
-                  h(
-                    'button',
-                    {
-                      type: 'button',
-                      class: 'btn btn-ghost btn-icon pos-config-btn',
-                      title: 'Połączenie kasy, test LAN/COM, folder, webhook i eksport PLU',
-                      'aria-label': `Połącz lub konfiguruj ${r.name}`,
-                      onclick: (e) => {
-                        e.stopPropagation();
-                        openRegisterConnectModal(r);
-                      }
-                    },
-                    icon('settings', 13)
-                  )
-                )
+                h('div', { class: 'pos-name-wrap' }, shopTag(r.shop_name), h('span', { class: 'pos-name', title: r.name }, r.name)),
+                badge(st.label, st.tone)
               ),
-              h('div', { class: 'pos-card-meta-row' }, h('span', { class: 'pos-model' }, [r.code, r.model, r.endpoint || (r.watch_folder ? 'Folder' : null)].filter(Boolean).join(' · ')), shopTag(r.shop_name)),
+              h('div', { class: 'pos-model pos-model-clip', title: [r.code, r.model, r.endpoint].filter(Boolean).join(' · ') }, [r.code, r.model, r.endpoint || (r.watch_folder ? 'Folder wymiany' : null)].filter(Boolean).join(' · ')),
               h(
                 'div',
-                { class: 'pos-stats' },
-                h('span', { class: 'pos-total' }, fmt.moneyWhole(r.today_total_pln)),
-                h('span', { class: 'pos-count' }, `${fmt.num(r.today_receipts)} par. dziś`)
+                { class: 'pos-card-foot' },
+                h(
+                  'div',
+                  { class: 'pos-stats-inline' },
+                  h('span', { class: 'pos-total num' }, fmt.moneyWhole(r.today_total_pln)),
+                  h('span', { class: 'pos-count num' }, `${fmt.num(r.today_receipts)} par. dziś`)
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: 'btn btn-soft btn-sm pos-config-btn',
+                    title: 'Połączenie kasy, test LAN/COM, folder, webhook i eksport PLU',
+                    onclick: (e) => {
+                      e.stopPropagation();
+                      openRegisterConnectModal(r);
+                    }
+                  },
+                  icon('settings', 13),
+                  'Połącz'
+                )
               )
             );
           })
@@ -511,9 +511,14 @@ export default {
       { class: 'surface' },
       h(
         'div',
-        { class: 'section-head', style: { marginBottom: '12px' } },
-        h('h2', { class: 'section-title' }, icon('monitor', 17), 'Kasy POS'),
-        h('span', { class: 'section-meta' }, registers.length ? `${registers.length} ${fmt.plural(registers.length, 'kasa', 'kasy', 'kas')} · kliknij aby filtrować` : 'Brak kas')
+        { class: 'section-head', style: { marginBottom: '14px' } },
+        h(
+          'div',
+          { style: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' } },
+          h('h2', { class: 'section-title' }, icon('monitor', 17), 'Kasy POS'),
+          h('span', { class: 'section-meta' }, registers.length ? `${registers.length} ${fmt.plural(registers.length, 'kasa', 'kasy', 'kas')} · kliknij kartę aby filtrować` : 'Brak kas')
+        ),
+        h('button', { type: 'button', class: 'btn btn-soft btn-sm', onclick: () => openRegisterModal() }, icon('plus', 13), 'Dodaj kasę')
       ),
       regGridWrap
     );

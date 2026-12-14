@@ -284,6 +284,21 @@ class OrderStatusPatch(BaseModel):
     received_items: list[ReceiptItemIn] | None = None
 
 
+class OrderUpdate(BaseModel):
+    supplier_id: int | None = None
+    sales_rep_id: int | None = None
+    counterparty_name: str | None = Field(default=None, max_length=200)
+    expected_date: str | None = None
+    notes: str | None = Field(default=None, max_length=1000)
+    status: Literal["draft", "sent"] | None = None
+    items: list[OrderItemIn] = Field(min_length=1)
+
+    @field_validator("expected_date")
+    @classmethod
+    def valid_update_date(cls, value: str | None) -> str | None:
+        return _iso_date(value)
+
+
 class RefillOrderCreate(BaseModel):
     shop_id: int | None = None
     supplier_id: int

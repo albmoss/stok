@@ -101,3 +101,39 @@ def test_pos_register_lan_tcp_and_webhook_and_folder(client, tmp_path):
     assert poll.json()["processed_files"] == 1
     assert not sample_csv.exists()
     assert len(list((watch_dir / "processed").glob("*.csv"))) == 1
+
+
+def test_update_existing_order(client):
+    sups = client.get("/api/suppliers").json()["items"]
+    prods = client.get("/api/products?page_size=5").json()["items"]
+    created = client.post(
+        "/api/orders",
+        json={
+            "order_type": "supplier",
+            "supplier_id": sups[0]["id"],
+            "status": "draft",
+            "notes": "Pierwotna notatka",
+            "items": [{"product_id": prods[0]["id"], "qty": 3, "unit_price": 10.0}],
+        },
+    )
+    assert created.status_code == 201
+    oid = created.json()["item"]["id"]
+
+    updated = client.put(
+        f"/api/orders/{oid}",
+        json={
+            "supplier_id": sups[0]["id"],
+            "notes": "Zmieniona notatka",
+            "status": "draft",
+            "items": [
+                {"product_id": prods[0]["id"], "qty": 8, "unit_price": 9.5},
+                {"product_id": prods[1]["id"], "qty": 4, "unit_price": 12.0},
+            ],
+        },
+    )
+    assert updated.status_code == 200
+    item = updated.json()["item"]
+    assert item["notes"] == "Zmieniona notatka"
+    assert len(item["items"]) == 2
+    assert round(float(item["total_pln"]), 2) == 124.0
+

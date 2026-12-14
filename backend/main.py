@@ -28,6 +28,7 @@ from .schemas import (
     LoadSample,
     OrderCreate,
     OrderStatusPatch,
+    OrderUpdate,
     PosWebhookReceiptIn,
     ProductCreate,
     ProductSupplierIn,
@@ -353,6 +354,25 @@ def create_order_from_refill(body: RefillOrderCreate, request: Request, conn=Con
     )
     _wake_outbox(request)
     return {"order": queries.get_order(conn, shop_id, order_id), "email_subject": subject, "email_body": email}
+
+
+@api.put("/orders/{order_id}")
+def update_order(order_id: int, body: OrderUpdate, request: Request, conn=Conn):
+    shop_id = db.resolve_record_shop(conn, "orders", order_id, selected(conn), f"Zamówienie {order_id} nie istnieje")
+    db.update_order(
+        conn,
+        shop_id,
+        order_id,
+        [i.model_dump() for i in body.items],
+        counterparty_name=body.counterparty_name,
+        supplier_id=body.supplier_id,
+        sales_rep_id=body.sales_rep_id,
+        expected_date=body.expected_date,
+        notes=body.notes,
+        status=body.status,
+    )
+    _wake_outbox(request)
+    return {"item": queries.get_order(conn, shop_id, order_id)}
 
 
 @api.patch("/orders/{order_id}/status")

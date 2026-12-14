@@ -120,7 +120,7 @@ function createOrderMessageEditor({ getContext, initialSubject = null, initialBo
 
   const bodyArea = h('textarea', {
     class: 'textarea order-msg-textarea',
-    rows: '7',
+    rows: '11',
     value: bodyVal,
     oninput: (e) => {
       bodyVal = e.target.value;
@@ -1553,31 +1553,37 @@ export async function openOrderModal({
   prefillItems = [],
   fromRefill = false,
   refillMeta = null,
-  prefill = null
+  prefill = null,
+  existingOrder = null
 } = {}) {
+  const isEdit = Boolean(existingOrder?.id);
   let suppliers = [];
   try {
     const res = await api.get('/suppliers');
     suppliers = res?.items || [];
   } catch {}
 
-  const matchedSupId = supplierId != null && supplierId !== ''
-    ? supplierId
-    : (matchSupplierId(suppliers, prefill) || suppliers[0]?.id || '');
+  const matchedSupId = isEdit
+    ? (existingOrder.supplier_id ?? '')
+    : (supplierId != null && supplierId !== ''
+      ? supplierId
+      : (matchSupplierId(suppliers, prefill) || suppliers[0]?.id || ''));
   const initialSup = suppliers.find((s) => String(s.id) === String(matchedSupId)) || null;
   const scanRawItems = Array.isArray(prefill?.items) ? prefill.items : [];
   const unmatchedScanNames = scanRawItems.filter((it) => !it.product_id).map((it) => it.raw_name || 'Pozycja');
-  const sourceItems = prefillItems.length ? prefillItems : scanRawItems.filter((it) => it.product_id);
+  const sourceItems = isEdit
+    ? (existingOrder.items || [])
+    : (prefillItems.length ? prefillItems : scanRawItems.filter((it) => it.product_id));
 
   const state = {
-    shopId: shopId || refillMeta?.shop_id || initialSup?.shop_id || store.activeShopId,
-    orderType: fromRefill ? 'supplier' : orderType,
+    shopId: (isEdit ? existingOrder.shop_id : null) || shopId || refillMeta?.shop_id || initialSup?.shop_id || store.activeShopId,
+    orderType: isEdit ? (existingOrder.order_type || 'supplier') : (fromRefill ? 'supplier' : orderType),
     supplierId: matchedSupId,
-    salesRepId: '',
-    counterpartyName: prefill?.counterparty || '',
-    expectedDate: prefill?.due_date || prefill?.expected_date || isoDate(addDays(refillMeta?.lead_time_days || initialSup?.lead_time_days || 2)),
-    notes: prefill?.notes || (prefill?.doc_number ? `Ze skanu: ${prefill.doc_number}` : ''),
-    showMessage: fromRefill,
+    salesRepId: isEdit && existingOrder.sales_rep_id ? String(existingOrder.sales_rep_id) : '',
+    counterpartyName: isEdit ? (existingOrder.counterparty_name || '') : (prefill?.counterparty || ''),
+    expectedDate: (isEdit ? existingOrder.expected_date : null) || prefill?.due_date || prefill?.expected_date || isoDate(addDays(refillMeta?.lead_time_days || initialSup?.lead_time_days || 2)),
+    notes: isEdit ? (existingOrder.notes || '') : (prefill?.notes || (prefill?.doc_number ? `Ze skanu: ${prefill.doc_number}` : '')),
+    activeTab: 'items',
     items: sourceItems.map((it) => ({
       product_id: it.product_id ?? it.id,
       name: it.matched_name || it.name || it.product_name || it.raw_name || '',
@@ -1602,6 +1608,7 @@ export async function openOrderModal({
   }
 
   function syncDefaultRep() {
+    if (isEdit && state.salesRepId) return;
     const sup = currentSupplier();
     state.salesRepId = sup?.reps?.[0]?.id ? String(sup.reps[0].id) : '';
   }
@@ -1611,7 +1618,6 @@ export async function openOrderModal({
   const totalWrap = h('div', { class: 'summary-strip' });
   const headerFields = h('div', { class: 'form-grid' });
   const typeToggle = h('div', { class: 'chip-group' });
-  const messageWrap = h('div');
   const loadRefillBtn = h('button', { type: 'button', class: 'btn btn-soft btn-sm', onclick: loadSupplierRefills }, icon('inbox', 14), 'Wczytaj braki dostawcy');
 
   const msgEditor = createOrderMessageEditor({
@@ -1628,35 +1634,60 @@ export async function openOrderModal({
     }
   });
 
+  const modalTabsSlot = h('div');
+  const itemsPane = h('div', { class: 'view', style: { gap: '14px' } });
+  const messagePane = h('div', { class: 'view', style: { gap: '12px' }, hidden: true });
+
   function renderMessageSection() {
     if (state.orderType !== 'supplier') {
-      messageWrap.replaceChildren();
+      state.activeTab = 'items';
+      modalTabsSlot.replaceChildren();
+      itemsPane.hidden = false;
+      messagePane.hidden = true;
       return;
     }
-    const toggleBtn = h(
-      'button',
-      {
-        type: 'button',
-        class: 'btn btn-ghost btn-sm',
-        'aria-expanded': String(state.showMessage),
-        onclick: () => {
-          state.showMessage = !state.showMessage;
-          if (state.showMessage) msgEditor.syncFromContext(false);
-          renderMessageSection();
-        }
-      },
-      icon('mail', 14),
-      state.showMessage ? 'Ukryj treść wiadomości' : 'Przygotuj wiadomość do dostawcy (SMS / e-mail)',
-      icon(state.showMessage ? 'chevronUp' : 'chevronDown', 13)
-    );
-    messageWrap.replaceChildren(
+    const itemsCount = state.items.filter((i) => toNum(i.qty) > 0).length;
+    modalTabsSlot.replaceChildren(
       h(
         'div',
-        { class: 'order-msg-section' },
-        toggleBtn,
-        state.showMessage && msgEditor.el
+        { class: 'sub-tabs', role: 'tablist', 'aria-label': 'Widok zamówienia' },
+        h(
+          'button',
+          {
+            type: 'button',
+            role: 'tab',
+            class: 'sub-tab',
+            'aria-selected': String(state.activeTab === 'items'),
+            onclick: () => {
+              state.activeTab = 'items';
+              renderMessageSection();
+            }
+          },
+          `Pozycje zamówienia (${itemsCount})`
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            role: 'tab',
+            class: 'sub-tab',
+            'aria-selected': String(state.activeTab === 'message'),
+            onclick: () => {
+              state.activeTab = 'message';
+              msgEditor.syncFromContext(false);
+              renderMessageSection();
+            }
+          },
+          icon('mail', 13),
+          ' Wiadomość (mail / SMS)'
+        )
       )
     );
+    itemsPane.hidden = state.activeTab !== 'items';
+    messagePane.hidden = state.activeTab !== 'message';
+    if (state.activeTab === 'message') {
+      msgEditor.syncFromContext(false);
+    }
   }
 
   const picker = productSearchPicker({
@@ -1904,8 +1935,34 @@ export async function openOrderModal({
     busy = true;
     try {
       const sup = currentSupplier();
-      if (fromRefill && state.supplierId) {
-        const editedMsg = msgEditor.getValues();
+      const editedMsg = msgEditor.getValues();
+      if (isEdit) {
+        await api.put(`/orders/${existingOrder.id}`, {
+          supplier_id: state.orderType === 'supplier' && state.supplierId ? Number(state.supplierId) : null,
+          sales_rep_id: state.orderType === 'supplier' && state.salesRepId ? Number(state.salesRepId) : null,
+          counterparty_name: state.orderType === 'customer' ? state.counterpartyName.trim() : undefined,
+          expected_date: state.expectedDate || undefined,
+          notes: state.notes.trim(),
+          status,
+          items: validItems.map((i) => ({ product_id: i.product_id, qty: toNum(i.qty), unit_price: toNum(i.unit_price) }))
+        });
+        close();
+        emit('data-changed');
+        toast(status === 'sent' ? 'Zapisano i oznaczono jako wysłane' : 'Zapisano zmiany w zamówieniu', 'ok');
+        if (state.orderType === 'supplier' && status === 'sent') {
+          openOrderMessageModal({
+            orderNumber: existingOrder.order_number || '',
+            supplierName: sup?.name || existingOrder.counterparty_name || '',
+            supplierEmail: sup?.email || '',
+            shopName: currentShopName(),
+            expectedDate: state.expectedDate,
+            items: validItems,
+            notes: state.notes,
+            subject: editedMsg.subject || null,
+            body: editedMsg.body || null
+          });
+        }
+      } else if (fromRefill && state.supplierId) {
         const res = await api.post('/orders/from-refill', {
           shop_id: state.shopId || undefined,
           supplier_id: Number(state.supplierId),
@@ -1948,13 +2005,15 @@ export async function openOrderModal({
         toast(status === 'sent' ? 'Wysłano zamówienie' : 'Zapisano szkic', 'ok');
         if (state.orderType === 'supplier' && status === 'sent') {
           openOrderMessageModal({
-            orderNumber: res?.order?.order_number || res?.order_number || '',
+            orderNumber: res?.item?.order_number || res?.order?.order_number || res?.order_number || '',
             supplierName: sup?.name || '',
             supplierEmail: sup?.email || '',
             shopName: currentShopName(),
             expectedDate: state.expectedDate,
             items: validItems,
-            notes: state.notes
+            notes: state.notes,
+            subject: editedMsg.subject || null,
+            body: editedMsg.body || null
           });
         }
       }
@@ -1984,34 +2043,47 @@ export async function openOrderModal({
       )
     : null;
 
-  let closeModal = null;
-  const { close } = openModal({
-    title: fromRefill ? `Szkic zamówienia: ${refillMeta?.supplier_name || 'Dostawca'}` : 'Nowe zamówienie',
-    headAction: !fromRefill ? scanTriggerButton('order', 'order', () => closeModal) : null,
-    wide: true,
-    body: h(
-      'div',
-      { class: 'view', style: { gap: '14px' } },
-      scanPrefillBanner(prefill, unmatchedScanNames),
-      !fromRefill && h(
+  mount(
+    itemsPane,
+    scanPrefillBanner(prefill, unmatchedScanNames),
+    !fromRefill && !isEdit &&
+      h(
         'div',
         { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' } },
         typeToggle,
         loadRefillBtn
       ),
-      refillInfo,
-      headerFields,
-      picker.el,
-      linesWrap,
-      totalWrap,
-      messageWrap
+    refillInfo,
+    headerFields,
+    picker.el,
+    linesWrap,
+    totalWrap
+  );
+  messagePane.replaceChildren(msgEditor.el);
+
+  let closeModal = null;
+  const { close } = openModal({
+    title: isEdit
+      ? `Edycja zamówienia ${existingOrder.order_number || ''}`
+      : (fromRefill ? `Zamówienie do: ${refillMeta?.supplier_name || 'Dostawca'}` : 'Nowe zamówienie'),
+    headAction: !fromRefill && !isEdit ? scanTriggerButton('order', 'order', () => closeModal) : null,
+    wide: true,
+    body: h(
+      'div',
+      { class: 'view', style: { gap: '14px' } },
+      modalTabsSlot,
+      itemsPane,
+      messagePane
     ),
     footer: h(
       'div',
       { class: 'modal-foot-right' },
       h('button', { type: 'button', class: 'btn', onclick: () => close() }, 'Anuluj'),
-      h('button', { type: 'button', class: 'btn btn-soft', onclick: () => submit('draft') }, 'Zapisz szkic'),
-      h('button', { type: 'button', class: 'btn btn-primary', onclick: () => submit('sent') }, icon('send', 14), 'Wyślij zamówienie')
+      isEdit
+        ? h('button', { type: 'button', class: 'btn btn-soft', onclick: () => submit(existingOrder.status === 'sent' ? 'sent' : 'draft') }, icon('check', 14), 'Zapisz zmiany')
+        : h('button', { type: 'button', class: 'btn btn-soft', onclick: () => submit('draft') }, 'Zapisz szkic'),
+      (!isEdit || existingOrder.status === 'draft') &&
+        h('button', { type: 'button', class: 'btn btn-primary', onclick: () => submit('sent') }, icon('send', 14), isEdit ? 'Zapisz i wyślij' : 'Wyślij zamówienie')
     )
   });
   closeModal = close;
@@ -5034,9 +5106,17 @@ export async function openRegisterConnectModal(reg) {
   }
 
   function paintFields() {
+    const modeGuides = {
+      lan_tcp: 'Wpisz adres IP i port kasy z jej menu sieciowego (np. Posnet :6001, Novitus :2001, Elzab :4001) i kliknij Testuj połączenie.',
+      serial_com: 'Podłącz kasę kablem USB lub RS232, kliknij Wykryj COM i ustaw taką samą prędkość jak w menu serwisowym kasy.',
+      folder_watch: 'Wskaż folder, do którego PC-Market, Kasiarz GT lub SCServer zapisuje raporty sprzedaży CSV/JSON. Stok wczyta pliki i przeniesie je do processed/.',
+      webhook: 'Wklej poniższy adres i nagłówek X-POS-Token w systemie POS lub skrypcie stanowiskowym, aby każdy paragon automatycznie zdejmował stan.'
+    };
+
     const common = h(
       'div',
       { class: 'form-grid' },
+      field('Nazwa stanowiska', h('input', { type: 'text', class: 'input', value: f.name, oninput: (e) => { f.name = e.target.value; } })),
       field('Model kasy', h('input', { type: 'text', class: 'input', value: f.model, oninput: (e) => { f.model = e.target.value; } })),
       field(
         'Protokół',
@@ -5044,9 +5124,12 @@ export async function openRegisterConnectModal(reg) {
           'select',
           { class: 'select', onchange: (e) => { f.protocol = e.target.value; } },
           ['Posnet', 'Novitus XML', 'Elzab STX', 'PC-POS / CSV'].map((p) => h('option', { value: p, selected: f.protocol === p }, p))
-        )
+        ),
+        true
       )
     );
+
+    const guideBox = h('div', { class: 'pos-guide-box' }, modeGuides[f.connection_type] || '');
 
     let modeSpecific = null;
     if (f.connection_type === 'lan_tcp') {
@@ -5055,7 +5138,7 @@ export async function openRegisterConnectModal(reg) {
         h('input', {
           type: 'text',
           class: 'input',
-          placeholder: 'np. 192.168.1.50:6001 (Posnet) lub :2001 (Novitus)',
+          placeholder: 'np. 192.168.1.50:6001 (Posnet) lub 192.168.1.51:2001 (Novitus)',
           value: f.endpoint,
           oninput: (e) => { f.endpoint = e.target.value; }
         }),
@@ -5103,19 +5186,72 @@ export async function openRegisterConnectModal(reg) {
       );
     } else {
       const hookUrl = `${window.location.origin}/api/pos/registers/${reg.id}/webhook`;
+      const sampleJson = JSON.stringify({ payment_method: 'card', receipt_format: 'paper', items: [{ ean: '5900000000000', qty: 1 }] });
+      const copyVal = async (val, lbl) => {
+        try {
+          await navigator.clipboard.writeText(val);
+          toast(`Skopiowano: ${lbl}`, 'ok');
+        } catch {
+          toast('Nie udało się skopiować do schowka', 'crit');
+        }
+      };
       modeSpecific = h(
         'div',
-        { class: 'view', style: { gap: '8px' } },
-        field('Adres Webhook (POST JSON)', h('code', { class: 'system-code' }, hookUrl)),
-        field('Nagłówek X-POS-Token', h('code', { class: 'system-code' }, f.webhook_token || 'Wygeneruje się po zapisie'))
+        { class: 'view', style: { gap: '10px' } },
+        field(
+          'Adres Webhook (POST JSON)',
+          h(
+            'div',
+            { class: 'inline-action-row' },
+            h('code', { class: 'system-code', style: { flex: '1', overflow: 'hidden', textOverflow: 'ellipsis' } }, hookUrl),
+            h('button', { type: 'button', class: 'btn btn-sm', onclick: () => copyVal(hookUrl, 'adres webhooka') }, icon('copy', 13), 'Kopiuj')
+          )
+        ),
+        field(
+          'Nagłówek X-POS-Token',
+          h(
+            'div',
+            { class: 'inline-action-row' },
+            h('code', { class: 'system-code', style: { flex: '1', overflow: 'hidden', textOverflow: 'ellipsis' } }, f.webhook_token || 'Zapisz aby wygenerować'),
+            f.webhook_token && h('button', { type: 'button', class: 'btn btn-sm', onclick: () => copyVal(f.webhook_token, 'token X-POS-Token') }, icon('copy', 13), 'Kopiuj'),
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-ghost btn-sm',
+                onclick: async () => {
+                  try {
+                    const res = await api.put(`/pos/registers/${reg.id}`, { regenerate_token: true });
+                    if (res?.item?.webhook_token) {
+                      f.webhook_token = res.item.webhook_token;
+                      paintFields();
+                      toast('Wygenerowano nowy token kasy', 'ok');
+                    }
+                  } catch (err) {
+                    toastError(err);
+                  }
+                }
+              },
+              icon('refresh', 13),
+              'Nowy token'
+            )
+          )
+        ),
+        h(
+          'div',
+          { class: 'inline-action-row' },
+          h('span', { class: 'section-meta' }, 'Przykład JSON do testu z zewnętrznego POS:'),
+          h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => copyVal(sampleJson, 'przykład JSON') }, icon('copy', 12), 'Kopiuj JSON')
+        )
       );
     }
 
-    fieldsSlot.replaceChildren(h('div', { class: 'view', style: { gap: '12px' } }, common, modeSpecific));
+    fieldsSlot.replaceChildren(h('div', { class: 'view', style: { gap: '12px' } }, guideBox, common, modeSpecific));
   }
 
   function paintStatus() {
-    statusSlot.replaceChildren(
+    mount(
+      statusSlot,
       h(
         'div',
         { class: 'chip-group' },

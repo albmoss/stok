@@ -1680,6 +1680,66 @@ def set_order_status(
         )
 
 
+def update_order(
+    conn: sqlite3.Connection,
+    shop_id: int,
+    order_id: int,
+    items: list[dict],
+    counterparty_name: str | None = None,
+    supplier_id: int | None = None,
+    sales_rep_id: int | None = None,
+    expected_date: str | None = None,
+    notes: str | None = None,
+    status: str | None = None,
+) -> None:
+    if not items:
+        raise InputError("Zamówienie musi zawierać co najmniej jedną pozycję")
+    with transaction(conn):
+        order = conn.execute("SELECT * FROM orders WHERE id = ? AND shop_id = ?", (order_id, shop_id)).fetchone()
+        if order is None:
+            raise NotFoundError(f"Zamówienie {order_id} nie istnieje")
+        if order["status"] in ("received", "cancelled"):
+            raise ConflictError("Nie można edytować przyjętego lub anulowanego zamówienia")
+        order_type = order["order_type"]
+        next_supplier_id = supplier_id if supplier_id is not None else order["supplier_id"]
+        next_rep_id = sales_rep_id if sales_rep_id is not None else order["sales_rep_id"]
+        next_counterparty = counterparty_name.strip() if counterparty_name is not None else order["counterparty_name"]
+        if order_type == "supplier" and next_supplier_id is not None:
+            sup = supplier_row(conn, shop_id, int(next_supplier_id))
+            next_counterparty = sup["name"]
+            if next_rep_id is not None:
+                rep = conn.execute("SELECT id FROM sales_reps WHERE id = ? AND supplier_id = ?", (int(next_rep_id), int(next_supplier_id))).fetchone()
+                if rep is None:
+                    next_rep_id = None
+        next_expected = expected_date if expected_date is not None else order["expected_date"]
+        next_notes = notes.strip() if notes is not None else order["notes"]
+        next_status = status if status in ("draft", "sent") else order["status"]
+
+        conn.execute(
+            "UPDATE orders SET counterparty_name = ?, supplier_id = ?, sales_rep_id = ?, expected_date = ?, notes = ?, status = ? WHERE id = ?",
+            (next_counterparty, next_supplier_id, next_rep_id, next_expected, next_notes, next_status, order_id),
+        )
+        conn.execute("DELETE FROM order_items WHERE order_id = ?", (order_id,))
+        for item in items:
+            prod = product_row(conn, shop_id, int(item["product_id"]))
+            qty = round(float(item["qty"]), 3)
+            if qty <= 0:
+                raise InputError("Ilość musi być większa od zera")
+            default_price = prod["purchase_price"] if order_type == "supplier" else prod["sell_price"]
+            price = round(float(item["unit_price"]) if item.get("unit_price") is not None else float(default_price), 2)
+            conn.execute(
+                "INSERT INTO order_items (order_id, product_id, qty, unit_price) VALUES (?, ?, ?, ?)",
+                (order_id, prod["id"], qty, price),
+            )
+        enqueue_event(
+            conn,
+            shop_id,
+            "order.updated",
+            f"Zaktualizowano zamówienie {order['order_number']} ({len(items)} poz.)",
+            {"order_id": order_id, "status": next_status, "items_count": len(items)},
+        )
+
+
 def delete_order(conn: sqlite3.Connection, shop_id: int, order_id: int) -> None:
     with transaction(conn):
         order = conn.execute("SELECT * FROM orders WHERE id = ? AND shop_id = ?", (order_id, shop_id)).fetchone()

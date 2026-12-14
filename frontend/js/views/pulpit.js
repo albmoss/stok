@@ -1,9 +1,9 @@
-import { h, fmt } from '../dom.js';
+import { h, fmt, round2, toNum } from '../dom.js';
 import { icon, categoryIcon } from '../icons.js';
 import { api } from '../api.js';
 import { navigateTo, isMultiShop, selectedShops } from '../store.js';
 import { REGISTER_STATUS, statusBadge as labelStatus } from '../labels.js';
-import { statusBadge, statusMeta, shopTag, shopNumBadge, pageHeader, supplierAvatar, emptyState, barChart7d, salesDayDrawer } from '../ui.js';
+import { statusBadge, statusMeta, shopTag, shopNumBadge, pageHeader, supplierAvatar, emptyState, barChart7d, salesDayDrawer, productSearchPicker } from '../ui.js';
 import { openOrderModal, openConfirmOrderReceiveModal, openSaleModal, openReceiptModal, openScanDocumentModal } from '../modals.js';
 
 const state = {
@@ -214,47 +214,153 @@ export default {
       }
       refillListWrap.replaceChildren(
         ...visible.map((r) => {
-          const items = r.items || [];
           const rowKey = `${r.shop_id || 0}:${r.supplier_id}`;
           const isOpen = state.expandedRefills.has(rowKey);
-          const zeroCount = items.filter((it) => Number(it.stock_qty) <= 0).length;
-          const critCount = Number(r.critical_count) || 0;
+          const draftItems = (r.items || []).map((it) => ({
+            ...it,
+            product_id: it.product_id ?? it.id,
+            qty: Number(it.qty ?? it.suggested_order_qty ?? it.pack_size ?? 1),
+            unit_price: Number(it.unit_price ?? it.purchase_price ?? 0)
+          }));
+
           const sched = [r.delivery_days, r.cutoff_hour ? `do ${r.cutoff_hour}` : null].filter(Boolean).join(' · ');
-          const contextParts = [
-            `${fmt.num(r.items_count)} ${fmt.plural(r.items_count, 'pozycja', 'pozycje', 'pozycji')}`,
-            zeroCount > 0 ? `${zeroCount} zero` : (critCount > 0 ? `${critCount} pilne` : null)
-          ].filter(Boolean).join(' · ');
           const chevron = h('span', { class: ['exp-chevron', isOpen && 'is-open'] }, icon('chevronRight', 14));
+          const badgeSlot = h('span', { class: 'refill-badge-slot' });
+          const minSlot = h('span');
+          const priceEl = h('span', { class: 'refill-row-price num' });
+          const expandListSlot = h('div', { class: 'refill-expand-list' });
+
+          function calcRowTotal() {
+            return round2(draftItems.reduce((sum, it) => sum + Math.max(0, toNum(it.qty)) * toNum(it.unit_price), 0));
+          }
+
+          function paintRowStats() {
+            const activeItems = draftItems.filter((it) => toNum(it.qty) > 0);
+            const total = calcRowTotal();
+            const zeroCount = activeItems.filter((it) => Number(it.stock_qty) <= 0).length;
+            const critCount = Number(r.critical_count) || 0;
+            const contextParts = [
+              `${fmt.num(activeItems.length)} ${fmt.plural(activeItems.length, 'pozycja', 'pozycje', 'pozycji')}`,
+              zeroCount > 0 ? `${zeroCount} zero` : (critCount > 0 ? `${critCount} pilne` : null)
+            ].filter(Boolean).join(' · ');
+
+            badgeSlot.replaceChildren(zeroCount > 0 || critCount > 0 ? statusBadge('out', contextParts) : statusBadge('low', contextParts));
+            priceEl.textContent = fmt.money(total);
+
+            const minOrder = Number(r.min_order_pln) || 0;
+            if (minOrder > 0) {
+              const below = total < minOrder;
+              minSlot.className = below ? 'is-below' : '';
+              minSlot.title = 'Minimum logistyczne hurtowni';
+              minSlot.textContent = below ? `poniżej min. ${fmt.moneyWhole(minOrder)}` : `min. ${fmt.moneyWhole(minOrder)}`;
+            } else {
+              minSlot.textContent = '';
+            }
+          }
+
+          function paintExpandList() {
+            if (!draftItems.length) {
+              expandListSlot.replaceChildren(h('div', { class: 'section-meta', style: { padding: '6px 0' } }, 'Brak pozycji na liście. Dodaj produkt poniżej.'));
+              paintRowStats();
+              return;
+            }
+            expandListSlot.replaceChildren(
+              ...draftItems.map((it, idx) => {
+                const u = String(it.unit || 'szt').toLowerCase();
+                const step = (u === 'kg' || u === 'l' || u === 'm' || u === 'mb') ? 0.5 : 1;
+                const valEl = h('strong', { class: 'refill-expand-val num' }, fmt.money(Math.max(0, toNum(it.qty)) * toNum(it.unit_price)));
+                const qtyInput = h('input', {
+                  type: 'number',
+                  class: 'refill-qty-input num',
+                  min: '0',
+                  step: String(step),
+                  value: String(it.qty),
+                  'aria-label': `Ilość ${it.name}`,
+                  oninput: (e) => {
+                    it.qty = Math.max(0, toNum(e.target.value));
+                    valEl.textContent = fmt.money(it.qty * toNum(it.unit_price));
+                    paintRowStats();
+                  }
+                });
+                const nudge = (delta) => {
+                  const next = Math.max(0, round2(toNum(it.qty) + delta));
+                  it.qty = next;
+                  qtyInput.value = String(next);
+                  valEl.textContent = fmt.money(next * toNum(it.unit_price));
+                  paintRowStats();
+                };
+
+                return h(
+                  'div',
+                  { class: 'refill-expand-item' },
+                  h('span', { class: 'refill-expand-name', title: it.name }, it.name),
+                  h(
+                    'span',
+                    { class: ['refill-expand-stock', 'num', Number(it.stock_qty) <= 0 && 'is-zero'] },
+                    `Stan: ${fmt.num(it.stock_qty)} ${it.unit || 'szt'}`
+                  ),
+                  h(
+                    'div',
+                    { class: 'refill-qty-ctrl' },
+                    h('button', { type: 'button', class: 'refill-qty-btn', 'aria-label': 'Zmniejsz', onclick: () => nudge(-step) }, icon('minus', 11)),
+                    qtyInput,
+                    h('button', { type: 'button', class: 'refill-qty-btn', 'aria-label': 'Zwiększ', onclick: () => nudge(step) }, icon('plus', 11)),
+                    h('span', { class: 'refill-qty-unit' }, it.unit || 'szt')
+                  ),
+                  valEl,
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      class: 'btn btn-ghost btn-icon refill-rm-btn',
+                      title: 'Usuń z tego zamówienia',
+                      'aria-label': `Usuń ${it.name}`,
+                      onclick: () => {
+                        draftItems.splice(idx, 1);
+                        paintExpandList();
+                      }
+                    },
+                    icon('x', 13)
+                  )
+                );
+              })
+            );
+            paintRowStats();
+          }
+
+          const addPicker = productSearchPicker({
+            supplierId: r.supplier_id,
+            placeholder: '+ Dodaj produkt ręcznie do tego zamówienia...',
+            onPick: (p) => {
+              const existing = draftItems.find((x) => Number(x.product_id) === Number(p.id));
+              if (existing) {
+                existing.qty = round2(toNum(existing.qty) + (Number(p.pack_size) || 1));
+              } else {
+                draftItems.push({
+                  product_id: p.id,
+                  name: p.name,
+                  sku: p.sku || '',
+                  brand: p.brand || '',
+                  variant_size: p.variant_size || '',
+                  pack_size: Number(p.pack_size) || 1,
+                  stock_qty: Number(p.stock_qty) || 0,
+                  unit: p.unit || 'szt',
+                  qty: Number(p.pack_size) || 1,
+                  unit_price: Number(p.purchase_price) || 0
+                });
+              }
+              paintExpandList();
+            }
+          });
 
           const previewEl = h(
             'div',
             { class: 'refill-expand', hidden: !isOpen },
-            items.length
-              ? h(
-                  'div',
-                  { class: 'refill-expand-list' },
-                  items.slice(0, 8).map((it) => {
-                    const orderQty = Number(it.qty ?? it.suggested_order_qty ?? 0);
-                    const unitPrice = Number(it.unit_price ?? it.purchase_price ?? 0);
-                    const lineVal = it.line_total_pln != null ? Number(it.line_total_pln) : orderQty * unitPrice;
-                    return h(
-                      'div',
-                      { class: 'refill-expand-item' },
-                      h('span', { class: 'refill-expand-name', title: it.name }, it.name),
-                      h(
-                        'span',
-                        { class: ['refill-expand-stock', 'num', Number(it.stock_qty) <= 0 && 'is-zero'] },
-                        `Stan: ${fmt.num(it.stock_qty)} ${it.unit || 'szt'}`
-                      ),
-                      h('span', { class: 'refill-expand-qty num' }, `+${fmt.num(orderQty)} ${it.unit || 'szt'}`),
-                      h('strong', { class: 'refill-expand-val num' }, fmt.money(lineVal))
-                    );
-                  }),
-                  items.length > 8 &&
-                    h('div', { class: 'section-meta', style: { paddingTop: '4px' } }, `+ jeszcze ${fmt.num(items.length - 8)} pozycji w zamówieniu`)
-                )
-              : h('span', { class: 'section-meta' }, 'Brak szczegółów pozycji')
+            expandListSlot,
+            h('div', { class: 'refill-expand-add' }, addPicker.el)
           );
+
+          paintExpandList();
 
           return h(
             'div',
@@ -282,35 +388,33 @@ export default {
                   { class: 'refill-row-top' },
                   shopTag(r.shop_name),
                   h('span', { class: 'refill-row-name', title: r.supplier_name }, r.supplier_name),
-                  zeroCount > 0 || critCount > 0 ? statusBadge('out', contextParts) : statusBadge('low', contextParts)
+                  badgeSlot
                 ),
                 h(
                   'div',
                   { class: 'refill-row-sub' },
                   sched && h('span', null, sched),
                   r.rep_name && h('span', null, r.rep_name),
-                  Number(r.min_order_pln) > 0 &&
-                    h(
-                      'span',
-                      {
-                        class: r.below_min_order ? 'is-below' : null,
-                        title: 'Minimum logistyczne hurtowni'
-                      },
-                      r.below_min_order ? `poniżej min. ${fmt.moneyWhole(r.min_order_pln)}` : `min. ${fmt.moneyWhole(r.min_order_pln)}`
-                    )
+                  Number(r.min_order_pln) > 0 && minSlot
                 )
               ),
               h(
                 'div',
                 { class: 'refill-row-right' },
-                h('span', { class: 'refill-row-price num' }, fmt.money(r.total_pln)),
+                priceEl,
                 h(
                   'button',
                   {
                     type: 'button',
                     class: 'btn btn-primary btn-sm',
-                    title: 'Utwórz zamówienie dla tego dostawcy z brakujących pozycji',
-                    onclick: () => openOrderModal({ supplierId: r.supplier_id, shopId: r.shop_id, prefillItems: items, fromRefill: true, refillMeta: r })
+                    title: 'Utwórz zamówienie z wybranymi pozycjami i ilościami',
+                    onclick: () => openOrderModal({
+                      supplierId: r.supplier_id,
+                      shopId: r.shop_id,
+                      prefillItems: draftItems.filter((it) => toNum(it.qty) > 0),
+                      fromRefill: true,
+                      refillMeta: r
+                    })
                   },
                   icon('clipboard', 13),
                   'Zamów'
