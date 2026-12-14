@@ -1743,6 +1743,7 @@ export async function openOrderModal({
       )
     );
     msgEditor.syncFromContext(false);
+    renderMessageSection();
   }
 
   function renderLines() {
