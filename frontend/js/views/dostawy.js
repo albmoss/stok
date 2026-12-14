@@ -1,11 +1,15 @@
-import { h, fmt } from '../dom.js';
+import { h, fmt, debounce } from '../dom.js';
 import { icon } from '../icons.js';
-import { api } from '../api.js';
-import { emit } from '../store.js';
-import { badge, emptyState, toast, toastError } from '../ui.js';
-import { openReceiptModal } from '../modals.js';
+import { api, qs } from '../api.js';
+import { badge, shopTag, emptyState, loadingState, errorState, paginationBar } from '../ui.js';
+import { openConfirmOrderReceiveModal } from '../modals.js';
 
-const expanded = new Set();
+const state = {
+  q: '',
+  page: 1,
+  page_size: 25,
+  expanded: new Set()
+};
 
 export default {
   id: 'dostawy',
@@ -13,46 +17,188 @@ export default {
   icon: 'truck',
 
   resetState() {
-    expanded.clear();
+    state.q = '';
+    state.page = 1;
+    state.expanded.clear();
   },
 
   async render(root) {
-    const [ordersRes, receiptsRes] = await Promise.all([
-      api.get('/orders?order_type=supplier&status=sent'),
-      api.get('/receipts')
-    ]);
+    const ordersRes = await api.get('/orders?order_type=supplier&status=sent');
     const openOrders = ordersRes?.items || [];
-    const receipts = receiptsRes?.items || [];
 
-    async function receiveOrder(order) {
+    const pulseEl = h('div', { class: 'pulse-line' });
+    const historySlot = h('div');
+    let fetchToken = 0;
+
+    function paintPulse(receiptsTotal = 0) {
+      pulseEl.replaceChildren(
+        h('span', { class: 'pulse-item' }, h('strong', null, fmt.num(openOrders.length)), 'oczekujących dostaw'),
+        h('span', { class: 'pulse-item' }, h('strong', null, fmt.num(receiptsTotal)), 'dokumentów PZ')
+      );
+    }
+
+    const searchInput = h('input', {
+      type: 'search',
+      class: 'search-input',
+      placeholder: 'Szukaj numeru PZ, dostawcy lub produktu...',
+      value: state.q
+    });
+    const clearBtn = h(
+      'button',
+      {
+        type: 'button',
+        class: 'search-clear',
+        hidden: !state.q,
+        'aria-label': 'Wyczyść',
+        onclick: () => {
+          state.q = '';
+          searchInput.value = '';
+          clearBtn.hidden = true;
+          state.page = 1;
+          loadReceipts();
+        }
+      },
+      icon('x', 14)
+    );
+
+    const debouncedSearch = debounce(() => {
+      state.page = 1;
+      loadReceipts();
+    }, 200);
+
+    searchInput.addEventListener('input', (e) => {
+      state.q = e.target.value;
+      clearBtn.hidden = !state.q;
+      debouncedSearch();
+    });
+
+    async function loadReceipts() {
+      const token = ++fetchToken;
+      historySlot.replaceChildren(loadingState());
       try {
-        await api.patch(`/orders/${order.id}/status`, { status: 'received' });
-        emit('data-changed');
-        toast(`Przyjęto PZ dla ${order.order_number}`, 'ok');
+        const res = await api.get(`/receipts${qs({ q: state.q.trim(), page: state.page, page_size: state.page_size })}`);
+        if (token !== fetchToken) return;
+        const receipts = res?.items || [];
+        const total = Number(res?.total ?? receipts.length);
+        const page = Number(res?.page) || state.page;
+        const totalPages = Math.max(1, Number(res?.total_pages) || 1);
+        paintPulse(total);
+
+        if (!receipts.length) {
+          historySlot.replaceChildren(h('div', { class: 'surface' }, emptyState(state.q.trim() ? 'Brak dokumentów PZ pasujących do wyszukiwania' : 'Brak dokumentów PZ')));
+          return;
+        }
+
+        const list = h(
+          'div',
+          { class: 'cards-stack' },
+          receipts.map((r) => {
+            const isOpen = state.expanded.has(r.id);
+            const items = r.items || [];
+            const chevron = h('span', { class: ['exp-chevron', isOpen && 'is-open'] }, icon('chevronRight', 15));
+
+            const bodyEl = h(
+              'div',
+              { class: 'exp-body', hidden: !isOpen },
+              r.notes && h('div', { class: 'section-meta' }, `Uwagi: ${r.notes}`),
+              items.length
+                ? h(
+                    'div',
+                    { class: 'table-wrap' },
+                    h(
+                      'table',
+                      { class: 'mini-table' },
+                      h('thead', null, h('tr', null, h('th', null, 'Produkt'), h('th', { class: 'col-right' }, 'Ilość'), h('th', { class: 'col-right' }, 'Cena zakupu'), h('th', { class: 'col-right' }, 'Wartość'))),
+                      h(
+                        'tbody',
+                        null,
+                        items.map((it) =>
+                          h(
+                            'tr',
+                            null,
+                            h('td', null, it.product_name || it.name || `#${it.product_id}`),
+                            h('td', { class: 'col-right' }, `${fmt.num(it.qty)} ${it.unit || 'szt'}`),
+                            h('td', { class: 'col-right' }, fmt.money(it.unit_cost ?? it.unit_price)),
+                            h('td', { class: 'col-right' }, fmt.money(it.line_total ?? it.qty * (it.unit_cost ?? it.unit_price ?? 0)))
+                          )
+                        )
+                      )
+                    )
+                  )
+                : h('span', { class: 'section-meta' }, 'Brak pozycji')
+            );
+
+            return h(
+              'article',
+              { class: 'exp-card' },
+              h(
+                'div',
+                {
+                  class: 'exp-head exp-head-compact',
+                  onclick: () => {
+                    if (state.expanded.has(r.id)) state.expanded.delete(r.id);
+                    else state.expanded.add(r.id);
+                    const openNow = state.expanded.has(r.id);
+                    bodyEl.hidden = !openNow;
+                    chevron.classList.toggle('is-open', openNow);
+                  }
+                },
+                chevron,
+                h(
+                  'div',
+                  { class: 'exp-main' },
+                  h(
+                    'div',
+                    { class: 'exp-title-row' },
+                    h('span', { class: 'exp-title' }, r.doc_number),
+                    r.order_id && badge(`Zamówienie #${r.order_id}`, 'accent'),
+                    r.invoice_id && badge(`Faktura #${r.invoice_id}`, 'ok'),
+                    shopTag(r.shop_name)
+                  ),
+                  h(
+                    'div',
+                    { class: 'exp-sub' },
+                    h('span', null, r.supplier_name || 'Przyjęcie ręczne'),
+                    h('span', null, `${items.length} poz.`),
+                    h('span', null, fmt.dateTime(r.received_at))
+                  )
+                ),
+                h('div', { class: 'exp-right' }, h('span', { class: 'exp-amount' }, fmt.money(r.total_pln)))
+              ),
+              bodyEl
+            );
+          })
+        );
+
+        const pager = totalPages > 1 || total > state.page_size
+          ? h(
+              'div',
+              { class: 'surface surface-flush', style: { marginTop: '12px' } },
+              paginationBar({
+                page,
+                totalPages,
+                total,
+                unitLabel: 'dok.',
+                onPage: (next) => {
+                  state.page = next;
+                  loadReceipts();
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+              })
+            )
+          : null;
+
+        historySlot.replaceChildren(list, pager);
       } catch (err) {
-        toastError(err);
+        if (token !== fetchToken) return;
+        historySlot.replaceChildren(errorState(err, loadReceipts));
       }
     }
 
     const head = h(
       'div',
       { class: 'page-head' },
-      h(
-        'div',
-        { class: 'page-head-main' },
-        h('h1', { class: 'page-title' }, 'Dostawy i przyjęcia PZ'),
-        h(
-          'div',
-          { class: 'pulse-line' },
-          h('span', { class: 'pulse-item' }, h('strong', null, fmt.num(openOrders.length)), 'oczekujących dostaw'),
-          h('span', { class: 'pulse-item' }, h('strong', null, fmt.num(receipts.length)), 'dokumentów PZ')
-        )
-      ),
-      h(
-        'div',
-        { class: 'page-actions' },
-        h('button', { type: 'button', class: 'btn btn-primary', onclick: () => openReceiptModal() }, icon('plus', 15), 'Ręczne przyjęcie PZ')
-      )
+      h('div', { class: 'page-head-main' }, h('h1', { class: 'page-title' }, 'Dostawy i przyjęcia PZ'), pulseEl)
     );
 
     const openSection = openOrders.length
@@ -73,13 +219,18 @@ export default {
                   h(
                     'div',
                     { class: 'list-row-main' },
-                    h('span', { class: 'list-row-title' }, `${o.order_number} · ${o.counterparty_name}`),
+                    h(
+                      'div',
+                      { class: 'exp-title-row' },
+                      h('span', { class: 'list-row-title' }, `${o.order_number} · ${o.counterparty_name}`),
+                      shopTag(o.shop_name)
+                    ),
                     h('span', { class: 'list-row-sub' }, `${(o.items || []).length} poz. · ${fmt.money(o.total_pln)} · termin ${fmt.date(o.expected_date)}`)
                   ),
                   h(
                     'div',
                     { class: 'list-row-right' },
-                    h('button', { type: 'button', class: 'btn btn-primary btn-sm', onclick: () => receiveOrder(o) }, icon('check', 14), 'Przyjmij PZ')
+                    h('button', { type: 'button', class: 'btn btn-primary btn-sm', onclick: () => openConfirmOrderReceiveModal(o) }, icon('check', 14), 'Przyjmij PZ')
                   )
                 )
               )
@@ -92,84 +243,12 @@ export default {
       'section',
       { class: 'section' },
       h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, icon('inbox', 17), 'Historia przyjęć PZ')),
-      receipts.length
-        ? h(
-            'div',
-            { class: 'cards-stack' },
-            receipts.map((r) => {
-              const isOpen = expanded.has(r.id);
-              const items = r.items || [];
-              const bodyEl = h(
-                'div',
-                { class: 'exp-body', hidden: !isOpen },
-                r.notes && h('div', { class: 'section-meta' }, `Uwagi: ${r.notes}`),
-                items.length
-                  ? h(
-                      'div',
-                      { class: 'table-wrap' },
-                      h(
-                        'table',
-                        { class: 'mini-table' },
-                        h('thead', null, h('tr', null, h('th', null, 'Produkt'), h('th', { class: 'col-right' }, 'Ilość'), h('th', { class: 'col-right' }, 'Cena zakupu'), h('th', { class: 'col-right' }, 'Wartość'))),
-                        h(
-                          'tbody',
-                          null,
-                          items.map((it) =>
-                            h(
-                              'tr',
-                              null,
-                              h('td', null, it.product_name || it.name || `#${it.product_id}`),
-                              h('td', { class: 'col-right' }, `${fmt.num(it.qty)} ${it.unit || 'szt'}`),
-                              h('td', { class: 'col-right' }, fmt.money(it.unit_cost ?? it.unit_price)),
-                              h('td', { class: 'col-right' }, fmt.money(it.line_total ?? it.qty * (it.unit_cost ?? it.unit_price ?? 0)))
-                            )
-                          )
-                        )
-                      )
-                    )
-                  : h('span', { class: 'section-meta' }, 'Brak pozycji')
-              );
-
-              return h(
-                'article',
-                { class: 'exp-card' },
-                h(
-                  'div',
-                  {
-                    class: 'exp-head',
-                    onclick: () => {
-                      if (expanded.has(r.id)) expanded.delete(r.id);
-                      else expanded.add(r.id);
-                      bodyEl.hidden = !expanded.has(r.id);
-                    }
-                  },
-                  h(
-                    'div',
-                    { class: 'exp-main' },
-                    h(
-                      'div',
-                      { class: 'exp-title-row' },
-                      h('span', { class: 'exp-title' }, r.doc_number),
-                      r.order_id && badge(`Zamówienie #${r.order_id}`, 'accent'),
-                      r.invoice_id && badge(`Faktura #${r.invoice_id}`, 'ok')
-                    ),
-                    h(
-                      'div',
-                      { class: 'exp-sub' },
-                      h('span', null, r.supplier_name || 'Przyjęcie ręczne'),
-                      h('span', null, `${items.length} poz.`),
-                      h('span', null, fmt.dateTime(r.received_at))
-                    )
-                  ),
-                  h('div', { class: 'exp-right' }, h('span', { class: 'exp-amount' }, fmt.money(r.total_pln)))
-                ),
-                bodyEl
-              );
-            })
-          )
-        : h('div', { class: 'surface' }, emptyState('Brak dokumentów PZ'))
+      h('div', { class: 'filter-row' }, h('div', { class: 'search-wrap' }, icon('search', 16), searchInput, clearBtn)),
+      historySlot
     );
 
+    paintPulse(0);
     root.replaceChildren(head, openSection, historySection);
+    await loadReceipts();
   }
 };

@@ -1,13 +1,16 @@
-import { h, fmt } from '../dom.js';
+import { h, fmt, debounce } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, qs } from '../api.js';
-import { emit } from '../store.js';
+import { consumeIntent, emit } from '../store.js';
 import { INVOICE_STATUS, INVOICE_TYPE, PAYMENT, statusBadge } from '../labels.js';
-import { badge, emptyState, toast, toastError } from '../ui.js';
-import { openInvoiceModal } from '../modals.js';
+import { badge, shopTag, emptyState, loadingState, errorState, paginationBar, toast, toastError } from '../ui.js';
+import { openConfirmInvoiceReceiveModal } from '../modals.js';
 
 const state = {
+  q: '',
   filter: 'all',
+  page: 1,
+  page_size: 25,
   expanded: new Set()
 };
 
@@ -17,17 +20,59 @@ export default {
   icon: 'file',
 
   resetState() {
+    state.q = '';
     state.filter = 'all';
+    state.page = 1;
     state.expanded.clear();
   },
 
   async render(root) {
-    const params = {};
-    if (state.filter === 'purchase' || state.filter === 'sale' || state.filter === 'return') params.doc_type = state.filter;
-    else if (state.filter === 'unpaid') params.status = 'unpaid';
+    const intent = consumeIntent('faktury');
+    if (intent) {
+      if (intent.filter !== undefined) state.filter = intent.filter;
+      if (intent.q !== undefined) state.q = intent.q;
+      state.page = 1;
+    }
 
-    const res = await api.get(`/invoices${qs(params)}`);
-    const invoices = res?.items || [];
+    const pulseEl = h('div', { class: 'pulse-line' });
+    const chipsWrap = h('div', { class: 'chip-group' });
+    const listSlot = h('div');
+    let fetchToken = 0;
+
+    const searchInput = h('input', {
+      type: 'search',
+      class: 'search-input',
+      placeholder: 'Szukaj numeru, kontrahenta, NIP, KSeF lub produktu...',
+      value: state.q
+    });
+    const clearBtn = h(
+      'button',
+      {
+        type: 'button',
+        class: 'search-clear',
+        hidden: !state.q,
+        'aria-label': 'Wyczyść',
+        onclick: () => {
+          state.q = '';
+          searchInput.value = '';
+          clearBtn.hidden = true;
+          state.page = 1;
+          loadInvoices();
+        }
+      },
+      icon('x', 14)
+    );
+
+    const debouncedSearch = debounce(() => {
+      state.page = 1;
+      loadInvoices();
+    }, 200);
+
+    searchInput.addEventListener('input', (e) => {
+      state.q = e.target.value;
+      clearBtn.hidden = !state.q;
+      debouncedSearch();
+    });
 
     async function patchInvoice(inv, payload, msg) {
       try {
@@ -39,71 +84,76 @@ export default {
       }
     }
 
-    async function receivePz(inv) {
-      try {
-        const out = await api.post(`/invoices/${inv.id}/receive-pz`, {});
-        emit('data-changed');
-        toast(`Utworzono przyjęcie ${out?.receipt?.doc_number || 'PZ'}`, 'ok');
-      } catch (err) {
-        toastError(err);
-      }
+    function paintChips() {
+      const filters = [
+        { k: 'all', l: 'Wszystkie' },
+        { k: 'purchase', l: 'Zakupu (FZ)' },
+        { k: 'sale', l: 'Sprzedaży (FS)' },
+        { k: 'return', l: 'Zwroty (FK)' },
+        { k: 'unpaid', l: 'Nieopłacone' }
+      ];
+      chipsWrap.replaceChildren(
+        ...filters.map((f) =>
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'chip',
+              'aria-pressed': String(state.filter === f.k),
+              onclick: () => {
+                state.filter = f.k;
+                state.page = 1;
+                paintChips();
+                loadInvoices();
+              }
+            },
+            f.l
+          )
+        )
+      );
     }
 
-    const unpaidSum = invoices.filter((i) => i.status === 'unpaid' || i.status === 'overdue').reduce((s, i) => s + (Number(i.total_gross) || 0), 0);
+    async function loadInvoices() {
+      const token = ++fetchToken;
+      listSlot.replaceChildren(loadingState());
+      const params = {
+        q: state.q.trim(),
+        page: state.page,
+        page_size: state.page_size
+      };
+      if (state.filter === 'purchase' || state.filter === 'sale' || state.filter === 'return') {
+        params.doc_type = state.filter;
+      } else if (state.filter === 'unpaid') {
+        params.status = 'unpaid';
+      }
 
-    const head = h(
-      'div',
-      { class: 'page-head' },
-      h(
-        'div',
-        { class: 'page-head-main' },
-        h('h1', { class: 'page-title' }, 'Faktury i zwroty'),
-        h(
+      try {
+        const res = await api.get(`/invoices${qs(params)}`);
+        if (token !== fetchToken) return;
+        const invoices = res?.items || [];
+        const total = Number(res?.total ?? invoices.length);
+        const page = Number(res?.page) || state.page;
+        const totalPages = Math.max(1, Number(res?.total_pages) || 1);
+        const summary = res?.summary || null;
+
+        const unpaidGross = summary?.unpaid_gross_pln ??
+          invoices.filter((i) => i.status === 'unpaid' || i.status === 'overdue').reduce((s, i) => s + (Number(i.total_gross) || 0), 0);
+        const overdueCount = Number(summary?.overdue_count || 0);
+
+        pulseEl.replaceChildren(
+          h('span', { class: 'pulse-item' }, h('strong', null, fmt.num(summary?.total_count ?? total)), 'dokumentów'),
+          unpaidGross > 0 && h('span', { class: 'pulse-item tone-warn' }, 'do zapłaty:', h('strong', null, fmt.money(unpaidGross))),
+          overdueCount > 0 && h('span', { class: 'pulse-item tone-crit' }, h('strong', null, fmt.num(overdueCount)), 'po terminie')
+        );
+
+        if (!invoices.length) {
+          listSlot.replaceChildren(h('div', { class: 'surface' }, emptyState('Brak faktur w tym widoku')));
+          return;
+        }
+
+        const stack = h(
           'div',
-          { class: 'pulse-line' },
-          h('span', { class: 'pulse-item' }, h('strong', null, fmt.num(invoices.length)), 'dokumentów'),
-          unpaidSum > 0 && h('span', { class: 'pulse-item tone-warn' }, 'do zapłaty:', h('strong', null, fmt.money(unpaidSum)))
-        )
-      ),
-      h(
-        'div',
-        { class: 'page-actions' },
-        h('button', { type: 'button', class: 'btn btn-primary', onclick: () => openInvoiceModal() }, icon('plus', 15), 'Nowa faktura / zwrot')
-      )
-    );
-
-    const filters = [
-      { k: 'all', l: 'Wszystkie' },
-      { k: 'purchase', l: 'Zakupu (FZ)' },
-      { k: 'sale', l: 'Sprzedaży (FS)' },
-      { k: 'return', l: 'Zwroty (FK)' },
-      { k: 'unpaid', l: 'Nieopłacone' }
-    ];
-
-    const chips = h(
-      'div',
-      { class: 'chip-group' },
-      filters.map((f) =>
-        h(
-          'button',
-          {
-            type: 'button',
-            class: 'chip',
-            'aria-pressed': String(state.filter === f.k),
-            onclick: () => {
-              state.filter = f.k;
-              this.render(root);
-            }
-          },
-          f.l
-        )
-      )
-    );
-
-    const list = invoices.length
-      ? h(
-          'div',
-          { class: 'cards-stack' },
+          { class: 'invoice-rows surface surface-flush' },
           invoices.map((inv) => {
             const st = statusBadge(INVOICE_STATUS, inv.status);
             const dt = statusBadge(INVOICE_TYPE, inv.doc_type);
@@ -112,19 +162,34 @@ export default {
             const vatRows = inv.vat_breakdown || [];
             const canReceivePz = inv.doc_type === 'purchase' && !inv.linked_receipt_id && items.length > 0;
             const isOpen = state.expanded.has(inv.id);
+            const chevron = h('span', { class: ['exp-chevron', isOpen && 'is-open'] }, icon('chevronRight', 15));
 
             const bodyEl = h(
               'div',
               { class: 'exp-body', hidden: !isOpen },
               h(
                 'div',
-                { class: 'exp-sub' },
-                inv.counterparty_nip && h('span', null, `NIP: ${inv.counterparty_nip}`),
-                inv.issue_date && h('span', null, `Wystawiono: ${fmt.date(inv.issue_date)}`),
-                inv.sale_date && h('span', null, `Sprzedaż: ${fmt.date(inv.sale_date)}`),
-                inv.due_date && h('span', null, `Termin: ${fmt.date(inv.due_date)}`),
-                pay && h('span', null, `Płatność: ${pay}`),
-                inv.bank_account && h('span', null, `Konto: ${inv.bank_account}`)
+                { class: 'inv-detail-top' },
+                h(
+                  'div',
+                  { class: 'exp-sub' },
+                  inv.ksef_number && h('span', null, `KSeF: ${inv.ksef_number}`),
+                  inv.issue_date && h('span', null, `Wystawiono: ${fmt.date(inv.issue_date)}`),
+                  inv.sale_date && h('span', null, `Sprzedaż: ${fmt.date(inv.sale_date)}`),
+                  pay && h('span', null, `Płatność: ${pay}`),
+                  inv.bank_account && h('span', null, `Konto: ${inv.bank_account}`),
+                  inv.linked_receipt_id && badge(`Powiązane PZ #${inv.linked_receipt_id}`, 'ok')
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: ['btn', 'btn-sm', inv.accounting_exported ? 'btn-soft' : 'btn-ghost'],
+                    onclick: () => patchInvoice(inv, { accounting_exported: !inv.accounting_exported }, inv.accounting_exported ? 'Cofnięto eksport do księgowości' : 'Oznaczono dla księgowości')
+                  },
+                  inv.accounting_exported ? icon('check', 13) : icon('file', 13),
+                  'Księgowość'
+                )
               ),
               vatRows.length > 0 &&
                 h(
@@ -167,70 +232,84 @@ export default {
             );
 
             return h(
-              'article',
-              { class: 'exp-card' },
+              'div',
+              { class: 'inv-row-item' },
               h(
                 'div',
                 {
-                  class: 'exp-head',
+                  class: 'inv-compact-row',
                   onclick: (e) => {
                     if (e.target.closest('button')) return;
                     if (state.expanded.has(inv.id)) state.expanded.delete(inv.id);
                     else state.expanded.add(inv.id);
-                    bodyEl.hidden = !state.expanded.has(inv.id);
+                    const openNow = state.expanded.has(inv.id);
+                    bodyEl.hidden = !openNow;
+                    chevron.classList.toggle('is-open', openNow);
                   }
                 },
+                chevron,
+                h('span', { class: 'inv-doc-ic', 'aria-hidden': 'true' }, icon('file', 15)),
+                h('span', { class: 'inv-doc-no num' }, inv.doc_number),
+                badge(dt.short || dt.label, dt.tone),
                 h(
                   'div',
-                  { class: 'exp-main' },
-                  h(
-                    'div',
-                    { class: 'exp-title-row' },
-                    h('span', { class: 'exp-title' }, inv.doc_number),
-                    badge(dt.short || dt.label, dt.tone),
-                    badge(st.label, st.tone),
-                    inv.ksef_number && badge(`KSeF ${inv.ksef_number}`, 'neutral'),
-                    inv.linked_receipt_id && badge(`PZ #${inv.linked_receipt_id}`, 'ok')
-                  ),
-                  h(
-                    'div',
-                    { class: 'exp-sub' },
-                    h('span', null, inv.counterparty),
-                    inv.counterparty_nip && h('span', null, `NIP ${inv.counterparty_nip}`),
-                    inv.due_date && h('span', null, `Termin: ${fmt.date(inv.due_date)}`)
-                  )
+                  { class: 'inv-party' },
+                  h('span', { class: 'inv-party-name' }, inv.counterparty),
+                  inv.counterparty_nip && h('span', { class: 'inv-party-nip num' }, `NIP ${inv.counterparty_nip}`)
                 ),
+                shopTag(inv.shop_name),
+                inv.due_date && h('span', { class: 'inv-due num' }, fmt.dateShort(inv.due_date)),
+                badge(st.label, st.tone),
+                h('span', { class: 'inv-gross num' }, fmt.money(inv.total_gross)),
                 h(
                   'div',
-                  { class: 'exp-right' },
-                  h(
-                    'div',
-                    { style: { textAlign: 'right' } },
-                    h('div', { class: 'exp-amount' }, fmt.money(inv.total_gross)),
-                    h('div', { class: 'price-sub' }, `netto ${fmt.money(inv.total_net)}`)
-                  ),
+                  { class: 'inv-actions' },
                   canReceivePz &&
-                    h('button', { type: 'button', class: 'btn btn-primary btn-sm', onclick: () => receivePz(inv) }, icon('inbox', 13), 'Przyjmij towar (PZ)'),
+                    h('button', { type: 'button', class: 'btn btn-primary btn-sm', onclick: () => openConfirmInvoiceReceiveModal(inv) }, icon('inbox', 13), 'Przyjmij PZ'),
                   inv.status !== 'paid' && inv.doc_type !== 'return' &&
-                    h('button', { type: 'button', class: 'btn btn-soft btn-sm', onclick: () => patchInvoice(inv, { status: 'paid' }, 'Oznaczono jako opłaconą') }, icon('check', 13), 'Opłać'),
-                  h(
-                    'button',
-                    {
-                      type: 'button',
-                      class: ['btn', 'btn-sm', inv.accounting_exported ? 'btn-soft' : 'btn-ghost'],
-                      onclick: () => patchInvoice(inv, { accounting_exported: !inv.accounting_exported }, inv.accounting_exported ? 'Cofnięto eksport do księgowości' : 'Oznaczono dla księgowości')
-                    },
-                    inv.accounting_exported ? icon('check', 13) : icon('file', 13),
-                    'Księgowość'
-                  )
+                    h('button', { type: 'button', class: 'btn btn-soft btn-sm', onclick: () => patchInvoice(inv, { status: 'paid' }, 'Oznaczono jako opłaconą') }, icon('check', 13), 'Opłać')
                 )
               ),
               bodyEl
             );
-          })
-        )
-      : h('div', { class: 'surface' }, emptyState('Brak faktur w tym widoku'));
+          }),
+          totalPages > 1 || total > state.page_size
+            ? paginationBar({
+                page,
+                totalPages,
+                total,
+                unitLabel: 'dok.',
+                onPage: (next) => {
+                  state.page = next;
+                  loadInvoices();
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+              })
+            : null
+        );
 
-    root.replaceChildren(head, chips, list);
+        listSlot.replaceChildren(stack);
+      } catch (err) {
+        if (token !== fetchToken) return;
+        listSlot.replaceChildren(errorState(err, loadInvoices));
+      }
+    }
+
+    const head = h(
+      'div',
+      { class: 'page-head' },
+      h('div', { class: 'page-head-main' }, h('h1', { class: 'page-title' }, 'Faktury i zwroty'), pulseEl)
+    );
+
+    const filterBar = h(
+      'div',
+      { class: 'filter-bar' },
+      h('div', { class: 'filter-row' }, h('div', { class: 'search-wrap' }, icon('search', 16), searchInput, clearBtn)),
+      chipsWrap
+    );
+
+    paintChips();
+    root.replaceChildren(head, filterBar, listSlot);
+    await loadInvoices();
   }
 };

@@ -69,39 +69,43 @@ def recommended_order(
     return float(raw)
 
 
-def sales_totals(conn: sqlite3.Connection, shop_id: int, ref_date: date | None = None) -> dict[int, tuple[float, float]]:
+def sales_totals(conn: sqlite3.Connection, shop_ids: int | list[int], ref_date: date | None = None) -> dict[int, tuple[float, float]]:
     ref_date = ref_date or db.today()
     start30 = (ref_date - timedelta(days=29)).isoformat()
     start7 = (ref_date - timedelta(days=6)).isoformat()
     end = (ref_date + timedelta(days=1)).isoformat()
+    ph, sids = db.in_clause(db.normalize_shop_ids(shop_ids))
     rows = conn.execute(
-        "SELECT si.product_id, "
-        "SUM(CASE WHEN s.sold_at >= ? THEN si.qty ELSE 0 END) AS sold_7d, SUM(si.qty) AS sold_30d "
-        "FROM sale_items si JOIN sales s ON s.id = si.sale_id "
-        "WHERE s.shop_id = ? AND s.sold_at >= ? AND s.sold_at < ? GROUP BY si.product_id",
-        (start7, shop_id, start30, end),
+        f"SELECT si.product_id, "
+        f"SUM(CASE WHEN s.sold_at >= ? THEN si.qty ELSE 0 END) AS sold_7d, SUM(si.qty) AS sold_30d "
+        f"FROM sale_items si JOIN sales s ON s.id = si.sale_id "
+        f"WHERE s.shop_id IN ({ph}) AND s.sold_at >= ? AND s.sold_at < ? GROUP BY si.product_id",
+        [start7, *sids, start30, end],
     ).fetchall()
     return {r["product_id"]: (float(r["sold_7d"] or 0.0), float(r["sold_30d"] or 0.0)) for r in rows}
 
 
-def incoming_qty(conn: sqlite3.Connection, shop_id: int) -> dict[int, float]:
+def incoming_qty(conn: sqlite3.Connection, shop_ids: int | list[int]) -> dict[int, float]:
+    ph, sids = db.in_clause(db.normalize_shop_ids(shop_ids))
     rows = conn.execute(
-        "SELECT oi.product_id, SUM(oi.qty) AS qty FROM order_items oi JOIN orders o ON o.id = oi.order_id "
-        "WHERE o.shop_id = ? AND o.order_type = 'supplier' AND o.status IN (?, ?) GROUP BY oi.product_id",
-        (shop_id, *db.OPEN_ORDER_STATUSES),
+        f"SELECT oi.product_id, SUM(oi.qty) AS qty FROM order_items oi JOIN orders o ON o.id = oi.order_id "
+        f"WHERE o.shop_id IN ({ph}) AND o.order_type = 'supplier' AND o.status IN (?, ?) GROUP BY oi.product_id",
+        [*sids, *db.OPEN_ORDER_STATUSES],
     ).fetchall()
     return {r["product_id"]: float(r["qty"] or 0.0) for r in rows}
 
 
-def shop_metrics(conn: sqlite3.Connection, shop_id: int, ref_date: date | None = None) -> dict[int, Metric]:
+def shop_metrics(conn: sqlite3.Connection, shop_ids: int | list[int], ref_date: date | None = None) -> dict[int, Metric]:
     ref_date = ref_date or db.today()
-    totals = sales_totals(conn, shop_id, ref_date)
-    incoming = incoming_qty(conn, shop_id)
+    sids = db.normalize_shop_ids(shop_ids)
+    totals = sales_totals(conn, sids, ref_date)
+    incoming = incoming_qty(conn, sids)
+    ph, params = db.in_clause(sids)
     rows = conn.execute(
-        "SELECT p.id, p.stock_qty, p.min_stock, p.category, p.pack_size, s.lead_time_days "
-        "FROM products p LEFT JOIN suppliers s ON s.id = p.supplier_id "
-        "WHERE p.shop_id = ? AND p.active = 1",
-        (shop_id,),
+        f"SELECT p.id, p.stock_qty, p.min_stock, p.category, p.pack_size, s.lead_time_days "
+        f"FROM products p LEFT JOIN suppliers s ON s.id = p.supplier_id "
+        f"WHERE p.shop_id IN ({ph}) AND p.active = 1",
+        params,
     ).fetchall()
     result: dict[int, Metric] = {}
     for r in rows:
@@ -156,11 +160,13 @@ def refill_email(shop_name: str, supplier_name: str, items: list[dict], lead_tim
     return subject, body
 
 
-def supplier_refills(conn: sqlite3.Connection, shop_id: int, metrics: dict[int, Metric] | None = None) -> list[dict]:
-    metrics = metrics or shop_metrics(conn, shop_id)
+def supplier_refills(conn: sqlite3.Connection, shop_ids: int | list[int], metrics: dict[int, Metric] | None = None) -> list[dict]:
+    sids = db.normalize_shop_ids(shop_ids)
+    metrics = metrics if metrics is not None else shop_metrics(conn, sids)
+    ph, params = db.in_clause(sids)
     rep_rows = conn.execute(
-        "SELECT supplier_id, full_name, phone FROM sales_reps WHERE shop_id = ? ORDER BY id ASC",
-        (shop_id,),
+        f"SELECT supplier_id, full_name, phone FROM sales_reps WHERE shop_id IN ({ph}) ORDER BY id ASC",
+        params,
     ).fetchall()
     primary_rep: dict[int, tuple[str, str]] = {}
     for r in rep_rows:
@@ -168,12 +174,12 @@ def supplier_refills(conn: sqlite3.Connection, shop_id: int, metrics: dict[int, 
             primary_rep[r["supplier_id"]] = (r["full_name"], r["phone"])
 
     rows = conn.execute(
-        "SELECT p.id, p.sku, p.name, p.brand, p.variant_size, p.pack_size, p.stock_qty, p.min_stock, p.unit, "
-        "p.purchase_price, p.supplier_id, s.name AS supplier_name, s.nip AS supplier_nip, "
-        "s.delivery_days, s.cutoff_hour, s.lead_time_days, s.min_order_pln "
-        "FROM products p JOIN suppliers s ON s.id = p.supplier_id "
-        "WHERE p.shop_id = ? AND p.active = 1",
-        (shop_id,),
+        f"SELECT p.id, p.shop_id, sh.name AS shop_name, p.sku, p.name, p.brand, p.variant_size, p.pack_size, p.stock_qty, p.min_stock, p.unit, "
+        f"p.purchase_price, p.supplier_id, s.name AS supplier_name, s.nip AS supplier_nip, "
+        f"s.delivery_days, s.cutoff_hour, s.lead_time_days, s.min_order_pln "
+        f"FROM products p JOIN suppliers s ON s.id = p.supplier_id JOIN shops sh ON sh.id = p.shop_id "
+        f"WHERE p.shop_id IN ({ph}) AND p.active = 1",
+        params,
     ).fetchall()
 
     groups: dict[int, dict] = {}
@@ -192,6 +198,8 @@ def supplier_refills(conn: sqlite3.Connection, shop_id: int, metrics: dict[int, 
         group = groups.setdefault(
             sid,
             {
+                "shop_id": p["shop_id"],
+                "shop_name": p["shop_name"],
                 "supplier_id": sid,
                 "supplier_name": p["supplier_name"],
                 "supplier_nip": p["supplier_nip"],
@@ -207,6 +215,8 @@ def supplier_refills(conn: sqlite3.Connection, shop_id: int, metrics: dict[int, 
         group["items"].append(
             {
                 "product_id": p["id"],
+                "shop_id": p["shop_id"],
+                "shop_name": p["shop_name"],
                 "sku": p["sku"],
                 "name": p["name"],
                 "brand": p["brand"],
@@ -230,6 +240,8 @@ def supplier_refills(conn: sqlite3.Connection, shop_id: int, metrics: dict[int, 
         )
         result.append(
             {
+                "shop_id": g["shop_id"],
+                "shop_name": g["shop_name"],
                 "supplier_id": g["supplier_id"],
                 "supplier_name": g["supplier_name"],
                 "supplier_nip": g["supplier_nip"],
@@ -294,6 +306,7 @@ def create_refill_order(
         expected_date=expected,
         notes="Zamówienie wygenerowane z planu uzupełnień",
         status=status,
+        origin="refill",
     )
     subject, body = refill_email(shop["name"], supplier["name"], email_items, int(supplier["lead_time_days"]))
     return order_id, subject, body

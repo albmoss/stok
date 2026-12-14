@@ -1,9 +1,9 @@
 import { h, fmt, debounce, toNum } from '../dom.js';
-import { icon } from '../icons.js';
+import { icon, categoryIcon } from '../icons.js';
 import { api, qs } from '../api.js';
 import { consumeIntent, emit } from '../store.js';
-import { badge, emptyState, loadingState, errorState, stockBar, daysBadge, toast, toastError } from '../ui.js';
-import { openProductModal, openOrderModal, openAutoCategorizeModal, openBulkCategoryModal } from '../modals.js';
+import { badge, shopTag, emptyState, loadingState, errorState, stockBar, daysBadge, paginationBar, toast, toastError } from '../ui.js';
+import { openProductModal, openProductSuppliersModal, openOrderModal, openAutoCategorizeModal, openBulkCategoryModal } from '../modals.js';
 
 const state = {
   q: '',
@@ -39,6 +39,7 @@ export default {
       if (intent.category !== undefined) state.category = intent.category;
       if (intent.stock_filter !== undefined) state.stock_filter = intent.stock_filter;
       if (intent.supplier_id !== undefined) state.supplier_id = intent.supplier_id;
+      if (intent.q !== undefined) state.q = intent.q;
       state.page = 1;
     }
 
@@ -52,14 +53,13 @@ export default {
     let fetchToken = 0;
 
     const pulseEl = h('div', { class: 'pulse-line' });
-    const autoCatBtn = h('button', { type: 'button', class: 'btn btn-soft', onclick: () => openAutoCategorizeModal() }, icon('wand', 15), 'Auto-kategoryzuj');
     const tableSurface = h('div', { class: 'surface surface-flush' });
     const bulkSlot = h('div');
 
     const searchInput = h('input', {
       type: 'search',
       class: 'search-input',
-      placeholder: 'Szukaj po nazwie, marce, SKU lub EAN...',
+      placeholder: 'Szukaj produktu, marki, SKU lub EAN...',
       value: state.q
     });
     const clearBtn = h(
@@ -83,7 +83,7 @@ export default {
     const debouncedSearch = debounce(() => {
       state.page = 1;
       loadList();
-    }, 200);
+    }, 180);
 
     searchInput.addEventListener('input', (e) => {
       state.q = e.target.value;
@@ -137,7 +137,18 @@ export default {
             },
             d.l
           )
-        )
+        ),
+        (uncatCount > 0 || state.stock_filter === 'uncategorized') &&
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'chip chip-utility',
+              onclick: () => openAutoCategorizeModal()
+            },
+            icon('wand', 13),
+            uncatCount > 0 ? `Auto-kategoryzuj (${uncatCount})` : 'Auto-kategoryzuj'
+          )
       );
     }
 
@@ -176,7 +187,7 @@ export default {
                 })
             },
             icon('clipboard', 14),
-            'Zamów zaznaczone'
+            'Utwórz zamówienie'
           ),
           h(
             'button',
@@ -267,8 +278,8 @@ export default {
             'div',
             { class: 'inline-stock' },
             input,
-            h('button', { type: 'button', class: 'btn btn-primary btn-icon', style: { width: '28px', height: '28px' }, 'aria-label': 'Zapisz stan', onclick: commit }, icon('check', 13)),
-            h('button', { type: 'button', class: 'btn btn-ghost btn-icon', style: { width: '28px', height: '28px' }, 'aria-label': 'Anuluj', onclick: showDisplay }, icon('x', 13))
+            h('button', { type: 'button', class: 'btn btn-primary btn-icon', style: { width: '26px', height: '26px' }, 'aria-label': 'Zapisz stan', onclick: commit }, icon('check', 13)),
+            h('button', { type: 'button', class: 'btn btn-ghost btn-icon', style: { width: '26px', height: '26px' }, 'aria-label': 'Anuluj', onclick: showDisplay }, icon('x', 13))
           ),
           stockBar(p.stock_qty, p.min_stock)
         );
@@ -312,7 +323,7 @@ export default {
         { class: 'table-wrap' },
         h(
           'table',
-          { class: 'data-table' },
+          { class: 'data-table data-table-compact' },
           h(
             'thead',
             null,
@@ -335,6 +346,9 @@ export default {
             items.map((p) => {
               const checked = state.selected.has(p.id);
               const subParts = [p.brand, p.variant_size, Number(p.pack_size) > 1 ? `opak. ${p.pack_size}` : null, p.sku].filter(Boolean);
+              const extraSupCount = Array.isArray(p.suppliers) && p.suppliers.length > 1 ? p.suppliers.length - 1 : 0;
+              const isUncat = !p.category || p.category === 'Inne' || p.category === 'Bez kategorii';
+
               const row = h(
                 'tr',
                 { class: checked ? 'is-selected' : null },
@@ -360,7 +374,12 @@ export default {
                   h(
                     'div',
                     { class: 'prod-cell' },
-                    h('span', { class: 'prod-name' }, p.name),
+                    h(
+                      'div',
+                      { class: 'prod-name-row' },
+                      h('span', { class: 'prod-name' }, p.name),
+                      shopTag(p.shop_name)
+                    ),
                     subParts.length > 0 && h('span', { class: 'prod-sub' }, subParts.join(' · '))
                   )
                 ),
@@ -370,7 +389,12 @@ export default {
                   h(
                     'div',
                     { class: 'cat-cell' },
-                    p.category && p.category !== 'Inne' && p.category !== 'Bez kategorii' ? badge(p.category, 'neutral') : badge(p.category || 'Bez kategorii', 'warn'),
+                    h(
+                      'span',
+                      { class: ['badge', isUncat ? 'tone-warn' : 'tone-neutral'] },
+                      categoryIcon(p.category, 13),
+                      p.category || 'Bez kategorii'
+                    ),
                     p.subcategory && h('span', { class: 'cat-sub' }, p.subcategory)
                   )
                 ),
@@ -380,7 +404,22 @@ export default {
                   h(
                     'div',
                     { class: 'prod-cell', style: { minWidth: '140px' } },
-                    h('span', { class: 'prod-name', style: { fontWeight: '500' } }, p.supplier_name || '-'),
+                    h(
+                      'div',
+                      { class: 'sup-cell-row' },
+                      h('span', { class: 'prod-name', style: { fontWeight: '500' } }, p.supplier_name || '-'),
+                      extraSupCount > 0 &&
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            class: 'sup-more-pill',
+                            title: 'Pokaż wszystkich dostawców tego produktu',
+                            onclick: () => openProductSuppliersModal(p, suppliers)
+                          },
+                          `+${extraSupCount} ${fmt.plural(extraSupCount, 'dostawca', 'dostawców', 'dostawców')}`
+                        )
+                    ),
                     p.sales_rep_name && h('span', { class: 'prod-sub' }, p.sales_rep_name)
                   )
                 ),
@@ -418,45 +457,17 @@ export default {
         )
       );
 
-      const pagination = h(
-        'div',
-        { class: 'pagination' },
-        h('span', { class: 'pagination-info' }, `Strona ${page} z ${totalPages} (${fmt.num(total)} poz.)`),
-        h(
-          'div',
-          { class: 'pagination-btns' },
-          h(
-            'button',
-            {
-              type: 'button',
-              class: 'btn btn-sm',
-              disabled: page <= 1,
-              onclick: () => {
-                state.page = Math.max(1, page - 1);
-                loadList();
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }
-            },
-            icon('chevronLeft', 14),
-            'Poprzednia'
-          ),
-          h(
-            'button',
-            {
-              type: 'button',
-              class: 'btn btn-sm',
-              disabled: page >= totalPages,
-              onclick: () => {
-                state.page = Math.min(totalPages, page + 1);
-                loadList();
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }
-            },
-            'Następna',
-            icon('chevronRight', 14)
-          )
-        )
-      );
+      const pagination = paginationBar({
+        page,
+        totalPages,
+        total,
+        unitLabel: 'poz.',
+        onPage: (nextPage) => {
+          state.page = nextPage;
+          loadList();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      });
 
       tableSurface.replaceChildren(table, pagination);
     }
@@ -497,8 +508,6 @@ export default {
           h('span', { class: 'pulse-item' }, h('strong', null, fmt.num(data?.total ?? 0)), 'pozycji w widoku'),
           uncat > 0 && h('span', { class: 'pulse-item tone-warn' }, h('strong', null, fmt.num(uncat)), 'bez kategorii')
         );
-        autoCatBtn.textContent = '';
-        autoCatBtn.append(icon('wand', 15), uncat > 0 ? `Auto-kategoryzuj (${uncat})` : 'Auto-kategoryzuj');
 
         paintStatusChips(uncat);
         paintTable();
@@ -512,22 +521,7 @@ export default {
     const head = h(
       'div',
       { class: 'page-head' },
-      h('div', { class: 'page-head-main' }, h('h1', { class: 'page-title' }, 'Magazyn'), pulseEl),
-      h(
-        'div',
-        { class: 'page-actions' },
-        autoCatBtn,
-        h(
-          'button',
-          {
-            type: 'button',
-            class: 'btn btn-primary',
-            onclick: () => openProductModal(null, { categories: lastData?.categories || [], suppliers })
-          },
-          icon('plus', 15),
-          'Produkt'
-        )
-      )
+      h('div', { class: 'page-head-main' }, h('h1', { class: 'page-title' }, 'Magazyn'), pulseEl)
     );
 
     const filterBar = h(

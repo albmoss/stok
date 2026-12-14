@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 OrderStatus = Literal["draft", "sent", "received", "cancelled"]
+OrderOrigin = Literal["refill", "manual", "customer", "import"]
 InvoiceStatus = Literal["paid", "unpaid", "overdue", "refunded"]
 InvoiceDocType = Literal["purchase", "sale", "return"]
 PaymentMethod = Literal["card", "cash", "blik", "transfer"]
@@ -20,11 +21,24 @@ class ShopSwitch(BaseModel):
     shop_id: int
 
 
+class ShopScope(BaseModel):
+    shop_ids: list[int] = Field(min_length=1)
+
+
 class LoadSample(BaseModel):
     sample_key: Literal["grocery_small", "home_medium"]
 
 
+class ProductSupplierIn(BaseModel):
+    supplier_id: int
+    sales_rep_id: int | None = None
+    purchase_price: float | None = Field(default=None, ge=0)
+    lead_time_days: int | None = Field(default=None, ge=0, le=365)
+    is_primary: bool = False
+
+
 class ProductCreate(BaseModel):
+    shop_id: int | None = None
     sku: str = Field(min_length=1, max_length=64)
     ean: str | None = Field(default=None, max_length=32)
     plu: str | None = Field(default=None, max_length=32)
@@ -45,6 +59,7 @@ class ProductCreate(BaseModel):
     shelf_life_days: int | None = Field(default=None, ge=1, le=3650)
     supplier_id: int | None = None
     sales_rep_id: int | None = None
+    suppliers: list[ProductSupplierIn] | None = None
 
     @field_validator("sku", "name", "category", "unit")
     @classmethod
@@ -77,6 +92,7 @@ class ProductUpdate(BaseModel):
     supplier_id: int | None = None
     sales_rep_id: int | None = None
     active: bool | None = None
+    suppliers: list[ProductSupplierIn] | None = None
 
 
 class StockPatch(BaseModel):
@@ -97,6 +113,7 @@ class BulkCategoryRequest(BaseModel):
 
 
 class SupplierCreate(BaseModel):
+    shop_id: int | None = None
     name: str = Field(min_length=1, max_length=200)
     nip: str = Field(default="", max_length=32)
     email: str = Field(default="", max_length=200)
@@ -110,6 +127,7 @@ class SupplierCreate(BaseModel):
 
 
 class SalesRepCreate(BaseModel):
+    shop_id: int | None = None
     supplier_id: int
     full_name: str = Field(min_length=1, max_length=160)
     brand_scope: str = Field(default="", max_length=200)
@@ -120,10 +138,25 @@ class SalesRepCreate(BaseModel):
 
 
 class RegisterCreate(BaseModel):
+    shop_id: int | None = None
     code: str = Field(min_length=1, max_length=32)
     name: str = Field(min_length=1, max_length=120)
     model: str = Field(default="", max_length=120)
     protocol: str = Field(default="PC-POS", max_length=64)
+
+
+class ReceiptItemIn(BaseModel):
+    product_id: int
+    qty: float = Field(gt=0)
+    unit_cost: float | None = Field(default=None, ge=0)
+
+
+class ReceiptCreate(BaseModel):
+    shop_id: int | None = None
+    supplier_id: int | None = None
+    doc_number: str | None = Field(default=None, max_length=64)
+    notes: str = Field(default="", max_length=1000)
+    items: list[ReceiptItemIn] = Field(min_length=1)
 
 
 class OrderItemIn(BaseModel):
@@ -133,7 +166,9 @@ class OrderItemIn(BaseModel):
 
 
 class OrderCreate(BaseModel):
+    shop_id: int | None = None
     order_type: Literal["supplier", "customer"]
+    origin: OrderOrigin | None = None
     supplier_id: int | None = None
     sales_rep_id: int | None = None
     counterparty_name: str = Field(default="", max_length=200)
@@ -150,25 +185,14 @@ class OrderCreate(BaseModel):
 
 class OrderStatusPatch(BaseModel):
     status: OrderStatus
+    received_items: list[ReceiptItemIn] | None = None
 
 
 class RefillOrderCreate(BaseModel):
+    shop_id: int | None = None
     supplier_id: int
     items: list[OrderItemIn] | None = None
     status: Literal["draft", "sent"] = "draft"
-
-
-class ReceiptItemIn(BaseModel):
-    product_id: int
-    qty: float = Field(gt=0)
-    unit_cost: float | None = Field(default=None, ge=0)
-
-
-class ReceiptCreate(BaseModel):
-    supplier_id: int | None = None
-    doc_number: str | None = Field(default=None, max_length=64)
-    notes: str = Field(default="", max_length=1000)
-    items: list[ReceiptItemIn] = Field(min_length=1)
 
 
 class SaleItemIn(BaseModel):
@@ -178,6 +202,7 @@ class SaleItemIn(BaseModel):
 
 
 class SaleCreate(BaseModel):
+    shop_id: int | None = None
     payment_method: PaymentMethod = "card"
     register_id: int | None = None
     cashier_name: str = Field(default="", max_length=120)
@@ -203,6 +228,7 @@ class InvoiceItemIn(BaseModel):
 
 
 class InvoiceCreate(BaseModel):
+    shop_id: int | None = None
     doc_type: InvoiceDocType
     counterparty: str = Field(min_length=1, max_length=200)
     counterparty_nip: str = Field(default="", max_length=32)
@@ -231,6 +257,10 @@ class InvoicePatch(BaseModel):
     accounting_exported: bool | None = None
 
 
+class InvoiceReceivePzBody(BaseModel):
+    items: list[ReceiptItemIn] | None = None
+
+
 class ImportPreviewText(BaseModel):
     raw_text: str = Field(min_length=1)
     filename: str = "import.csv"
@@ -238,6 +268,7 @@ class ImportPreviewText(BaseModel):
 
 
 class ImportCommit(BaseModel):
+    shop_id: int | None = None
     raw_text: str = Field(min_length=1)
     filename: str = "import.csv"
     import_kind: ImportKind | None = None

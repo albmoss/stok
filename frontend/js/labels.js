@@ -5,6 +5,13 @@ export const ORDER_STATUS = {
   cancelled: { label: 'Anulowane', tone: 'muted' }
 };
 
+export const ORDER_ORIGIN = {
+  refill: { label: 'Z propozycji braków', tone: 'accent', icon: 'layers' },
+  manual: { label: 'Utworzone ręcznie', tone: 'neutral', icon: 'pencil' },
+  customer: { label: 'Zamówienie klienta', tone: 'ok', icon: 'users' },
+  import: { label: 'Z importu', tone: 'warn', icon: 'upload' }
+};
+
 export const INVOICE_STATUS = {
   paid: { label: 'Opłacona', tone: 'ok' },
   unpaid: { label: 'Nieopłacona', tone: 'warn' },
@@ -46,6 +53,22 @@ export const REGISTER_STATUS = {
   online: { label: 'Online', tone: 'ok' },
   offline: { label: 'Offline', tone: 'muted' }
 };
+
+export const POS_MODEL_PRESETS = [
+  'Posnet Thermal XL',
+  'Novitus Bono',
+  'Elzab Zeta',
+  'iPOS Smart',
+  'GoPOS',
+  'PC-POS'
+];
+
+export const POS_PROTOCOL_PRESETS = [
+  'Raport dobowy CSV',
+  'InsERT EPP',
+  'JPK_MAG XML',
+  'REST API / Webhook'
+];
 
 export const IMPORT_FIELDS = [
   { key: 'name', label: 'Nazwa', required: true },

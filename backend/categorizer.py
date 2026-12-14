@@ -1,9 +1,13 @@
+import json
 import re
 import sqlite3
 from collections import Counter
 from dataclasses import dataclass
 
+import httpx
+
 from . import db
+from .config import Settings, get_settings
 from .textutil import fold, tokens
 
 UNCATEGORIZED_LABEL = "Bez kategorii"
@@ -242,7 +246,7 @@ TAXONOMY: tuple[tuple[str, str, tuple[str, ...]], ...] = (
             "cwikla", "dzem", "konfitura", "miod", "powidla", "pesto", "tunczyk", "makrela",
             "sardynki", "sledzie", "paprykarz", "gulasz angielski", "turystyczna", "mielonka",
             "flaki", "bigos", "fasolka po bretonsku", "pulpety", "gołąbki", "golabki",
-            "pudliszki", "kotlin", "roleski", "kielecki", "dekoral" if False else "develey",
+            "pudliszki", "kotlin", "roleski", "kielecki", "develey",
             "heinz", "lowicz", "bonduelle", "dawtona", "lisner", "graal", "krakus", "hellmanns",
         ),
     ),
@@ -340,7 +344,7 @@ TAXONOMY: tuple[tuple[str, str, tuple[str, ...]], ...] = (
             "biohumus", "kompost", "nasiona", "trawa", "mieszanka traw", "trawnik",
             "wapno ogrodnicze", "dolomit", "mikoryza", "ukorzeniacz", "preparat na chwasty",
             "preparat na slimaki", "preparat na mszyce", "chroniacy", "kronen", "substral",
-            "agrecool", "agrecol", "florovit", "biopon", "target", "composit" if False else "compo",
+            "agrecool", "agrecol", "florovit", "biopon", "target", "compo",
             "athena", "barenbrug", "vilmorin", "toraf", "w.legutko", "legutko",
         ),
     ),
@@ -438,7 +442,7 @@ TAXONOMY: tuple[tuple[str, str, tuple[str, ...]], ...] = (
             "chlor do basenu", "sol drogowa", "lopata do sniegu", "skrobaczka", "odmrazacz",
             "pochodnia", "swieca na komary", "moskitiera", "wentylator", "farelka", "grzejnik",
             "znicz", "wklad do znicza", "choinka", "lampki choinkowe", "weber", "landmann",
-            "activia" if False else "actina", "intex", "bestway", "bros", "raid", "off",
+            "actina", "intex", "bestway", "bros", "raid", "off",
         ),
     ),
 )
@@ -450,6 +454,116 @@ for _cat, _sub, _keywords in TAXONOMY:
         if not _folded:
             continue
         _TAXONOMY_INDEX.append((_cat, _sub, _folded, tuple(tokens(_folded))))
+
+ALLOWED_CATEGORIES: frozenset[str] = frozenset(cat for cat, _, _ in TAXONOMY)
+CANONICAL_SUBCATEGORY: dict[str, str] = {cat: sub for cat, sub, _ in TAXONOMY}
+CANONICAL_CATEGORY_BY_FOLDED: dict[str, str] = {fold(cat): cat for cat, _, _ in TAXONOMY}
+
+LLM_BATCH_SIZE = 50
+
+FOOD_CATEGORIES: frozenset[str] = frozenset(
+    {
+        "Nabiał",
+        "Pieczywo",
+        "Wędliny i mięso",
+        "Owoce i warzywa",
+        "Wody i soki",
+        "Napoje gazowane",
+        "Kawa i herbata",
+        "Słodycze i przekąski",
+        "Produkty sypkie",
+        "Konserwy i sosy",
+        "Mrożonki",
+    }
+)
+
+NON_FOOD_CATEGORIES: frozenset[str] = frozenset(
+    {
+        "Chemia domowa",
+        "Kosmetyki i higiena",
+        "Elektronarzędzia",
+        "Narzędzia ręczne",
+        "Ogród i nawadnianie",
+        "Podłoża i nawozy",
+        "Oświetlenie LED",
+        "Elektryka",
+        "Farby i lakiery",
+        "Chemia budowlana",
+        "Hydraulika",
+        "Okucia i zamki",
+        "Przechowywanie",
+        "Sezonowe",
+    }
+)
+
+FOOD_STRONG_TERMS: frozenset[str] = frozenset(
+    {
+        "mleko", "maslo", "jogurt", "kefir", "maslanka", "smietana", "twarog",
+        "ser", "serek", "mozzarella", "gouda", "jaja", "jajka", "chleb", "bulka",
+        "bulki", "bagietka", "kajzerka", "rogal", "szynka", "kielbasa", "kabanosy",
+        "parowki", "salami", "kurczak", "schab", "jablko", "jablka", "banan",
+        "banany", "pomidor", "pomidory", "ogorek", "ogorki", "marchew", "ziemniaki",
+        "cebula", "woda", "sok", "nektar", "cola", "pepsi", "kawa", "herbata",
+        "czekolada", "baton", "ciastka", "chipsy", "maka", "cukier", "ryz",
+        "kasza", "makaron", "ketchup", "musztarda", "majonez", "dzem", "miod",
+        "frytki", "pierogi", "lody", "pizza",
+    }
+)
+
+FOOD_STRONG_STEMS: tuple[str, ...] = (
+    "mleczn", "serow", "jogurtow", "bananow", "jablkow", "chlebow", "czekoladow", "makaronow",
+)
+
+DAIRY_STRONG_TERMS: frozenset[str] = frozenset(
+    {"mleko", "maslo", "jogurt", "kefir", "maslanka", "smietana", "twarog", "ser", "serek", "mozzarella", "gouda"}
+)
+
+NON_FOOD_PHRASE_EXCEPTIONS: tuple[str, ...] = (
+    "filtr do wody",
+    "wklad filtrujacy",
+    "sol drogowa",
+    "olej do drewna",
+    "olej do tarasow",
+    "mleczko do czyszczenia",
+    "mleczko czyszczace",
+    "papier do pieczenia",
+    "do zmywarki",
+    "do prania",
+    "do wc",
+    "do naczyn",
+    "do szyb",
+    "do podlog",
+)
+
+HARDWARE_STRONG_TERMS: frozenset[str] = frozenset(
+    {
+        "wiertarka", "wkretarka", "szlifierka", "mlotowiertarka", "pilarka",
+        "wyrzynarka", "mlotek", "srubokret", "wkretak", "kombinerki", "sekator",
+        "szpadel", "kosiarka", "nawoz", "torf", "zarowka", "plafon", "naswietlacz",
+        "przewod", "kabel", "gniazdko", "bezpiecznik", "farba", "emalia", "lakier",
+        "impregnat", "silikon", "zaprawa", "cement", "rura", "syfon", "zawor",
+        "zamek", "klodka", "wkret", "wkrety", "sruba", "sruby", "kolek",
+    }
+)
+
+CHEM_HYGIENE_STRONG_TERMS: frozenset[str] = frozenset(
+    {
+        "domestos", "persil", "ariel", "vizir", "lenor", "wybielacz", "odkamieniacz",
+        "detergent", "szampon", "dezodorant", "antyperspirant", "mydlo",
+    }
+)
+
+PET_STRONG_TERMS: frozenset[str] = frozenset(
+    {"karma", "zwirek", "whiskas", "pedigree", "purina", "kitekat", "chappi"}
+)
+
+RULE_STOPWORDS: frozenset[str] = frozenset(
+    {
+        "szt", "opak", "opakowanie", "zestaw", "mini", "maxi", "plus", "extra",
+        "classic", "klasyczny", "naturalny", "bialy", "czarny", "czerwony", "zielony",
+        "duzy", "maly", "nowy", "produkt", "towar", "art", "kpl",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -626,25 +740,201 @@ def categorize_text(
     return CategorizeResult(UNCATEGORIZED_LABEL, "", "unchanged", 0.0)
 
 
+def _extract_json_payload(raw_text: str) -> list[dict]:
+    text = (raw_text or "").strip()
+    if not text:
+        return []
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text)
+        text = re.sub(r"\s*```$", "", text).strip()
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        match = re.search(r"(\[.*\]|\{.*\})", text, re.DOTALL)
+        if not match:
+            return []
+        try:
+            parsed = json.loads(match.group(1))
+        except ValueError:
+            return []
+    if isinstance(parsed, dict):
+        for key in ("items", "results", "categories", "data"):
+            val = parsed.get(key)
+            if isinstance(val, list):
+                return [x for x in val if isinstance(x, dict)]
+        return []
+    if isinstance(parsed, list):
+        return [x for x in parsed if isinstance(x, dict)]
+    return []
+
+
+def _build_llm_prompt(items: list[dict], allowed_categories: list[str]) -> str:
+    payload = [
+        {
+            "id": it["id"],
+            "name": it["name"],
+            "brand": it.get("brand") or "",
+            "manufacturer": it.get("manufacturer") or "",
+        }
+        for it in items
+    ]
+    cats = ", ".join(allowed_categories)
+    return (
+        "Classify each Polish retail product into exactly one category from the allowed list. "
+        "Return ONLY a JSON array of objects with keys: id, category, subcategory, pattern. "
+        "If unsure, set category to Bez kategorii.\n"
+        f"Allowed categories: {cats}\n"
+        f"Products: {json.dumps(payload, ensure_ascii=False)}"
+    )
+
+
+def call_llm_batch(
+    items: list[dict],
+    allowed_categories: list[str],
+    settings: Settings | None = None,
+) -> list[dict]:
+    if not items:
+        return []
+    cfg = settings or get_settings()
+    if not cfg.gemini_api_key and not cfg.llm_api_key:
+        return []
+    prompt = _build_llm_prompt(items, allowed_categories)
+    try:
+        with httpx.Client(timeout=20.0) as client:
+            if cfg.gemini_api_key:
+                url = (
+                    f"https://generativelanguage.googleapis.com/v1beta/models/"
+                    f"{cfg.gemini_model}:generateContent?key={cfg.gemini_api_key}"
+                )
+                body = {
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {
+                        "temperature": 0.0,
+                        "responseMimeType": "application/json",
+                    },
+                }
+                resp = client.post(url, json=body)
+                resp.raise_for_status()
+                data = resp.json()
+                candidates = data.get("candidates") or []
+                if not candidates:
+                    return []
+                parts = (candidates[0].get("content") or {}).get("parts") or []
+                raw_text = "".join(str(p.get("text") or "") for p in parts)
+                return _extract_json_payload(raw_text)
+
+            base = (cfg.llm_base_url or "https://api.openai.com/v1").rstrip("/")
+            url = f"{base}/chat/completions"
+            headers = {"Authorization": f"Bearer {cfg.llm_api_key}"}
+            body = {
+                "model": cfg.llm_model,
+                "temperature": 0.0,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": "You classify Polish retail products into a fixed taxonomy and reply only with JSON.",
+                    },
+                    {"role": "user", "content": prompt},
+                ],
+            }
+            resp = client.post(url, headers=headers, json=body)
+            resp.raise_for_status()
+            data = resp.json()
+            choices = data.get("choices") or []
+            if not choices:
+                return []
+            raw_text = str((choices[0].get("message") or {}).get("content") or "")
+            return _extract_json_payload(raw_text)
+    except Exception:
+        return []
+
+
+def verify_llm_category(
+    name: str,
+    suggested_category: str,
+    brand: str = "",
+    manufacturer: str = "",
+    allowed_categories: set[str] | frozenset[str] | None = None,
+) -> tuple[bool, str, str]:
+    raw_cat = (suggested_category or "").strip()
+    if not raw_cat or is_uncategorized(raw_cat):
+        return False, "", "empty_or_uncategorized"
+
+    if allowed_categories is None:
+        canonical = CANONICAL_CATEGORY_BY_FOLDED.get(fold(raw_cat))
+    else:
+        allowed_map = {fold(c): c for c in allowed_categories}
+        canonical = allowed_map.get(fold(raw_cat))
+    if not canonical:
+        return False, "", "category_not_in_taxonomy"
+
+    combined = fold(f"{name} {brand} {manufacturer}")
+    toks = set(tokens(combined))
+    is_non_food_exception = any(phrase in combined for phrase in NON_FOOD_PHRASE_EXCEPTIONS)
+
+    has_food = (not is_non_food_exception) and (
+        bool(toks & FOOD_STRONG_TERMS)
+        or any(t.startswith(FOOD_STRONG_STEMS) for t in toks)
+    )
+    has_dairy = (not is_non_food_exception) and bool(toks & DAIRY_STRONG_TERMS)
+    has_hardware = bool(toks & HARDWARE_STRONG_TERMS)
+    has_chem = bool(toks & CHEM_HYGIENE_STRONG_TERMS) or is_non_food_exception
+    has_pet = bool(toks & PET_STRONG_TERMS)
+
+    if has_food and canonical in NON_FOOD_CATEGORIES:
+        return False, "", "food_assigned_to_non_food"
+    if has_dairy and canonical not in ("Nabiał", "Słodycze i przekąski", "Mrożonki"):
+        return False, "", "dairy_contradiction"
+    if (has_hardware or has_chem) and canonical in FOOD_CATEGORIES:
+        return False, "", "non_food_assigned_to_food"
+    if has_pet and canonical in FOOD_CATEGORIES:
+        return False, "", "pet_assigned_to_human_food"
+
+    return True, canonical, "ok"
+
+
+def _derive_rule_pattern(name: str, brand: str = "", suggested_pattern: str = "") -> str:
+    combined = fold(f"{name} {brand}")
+    cand = fold(suggested_pattern).strip()
+    if 3 <= len(cand) <= 32 and cand in combined and not cand.isdigit() and cand not in RULE_STOPWORDS:
+        return cand
+    bfold = fold(brand).strip()
+    if 3 <= len(bfold) <= 32 and not bfold.isdigit() and bfold not in RULE_STOPWORDS:
+        return bfold
+    name_toks = [
+        t for t in tokens(name) if len(t) >= 4 and not any(ch.isdigit() for ch in t) and t not in RULE_STOPWORDS
+    ]
+    if name_toks:
+        return max(name_toks, key=len)
+    return ""
+
+
 def auto_categorize_shop(
     conn: sqlite3.Connection,
-    shop_id: int,
+    shop_ids: int | list[int],
     dry_run: bool = False,
     only_uncategorized: bool = True,
+    settings: Settings | None = None,
 ) -> dict:
-    rules = load_shop_rules(conn, shop_id)
-    shop_index = build_shop_token_index(conn, shop_id)
+    sids = db.normalize_shop_ids(shop_ids)
+    ph, params = db.in_clause(sids)
+    rules_by_shop = {sid: load_shop_rules(conn, sid) for sid in sids}
+    index_by_shop = {sid: build_shop_token_index(conn, sid) for sid in sids}
     rows = conn.execute(
-        "SELECT id, name, brand, manufacturer, category, subcategory FROM products "
-        "WHERE shop_id = ? AND active = 1 ORDER BY id",
-        (shop_id,),
+        f"SELECT id, shop_id, name, brand, manufacturer, category, subcategory FROM products "
+        f"WHERE shop_id IN ({ph}) AND active = 1 ORDER BY id",
+        params,
     ).fetchall()
 
-    method_counts = {"rules": 0, "taxonomy": 0, "similarity": 0}
+    method_counts = {"rules": 0, "taxonomy": 0, "similarity": 0, "llm_verified": 0}
     breakdown_counter: Counter = Counter()
     samples: list[dict] = []
     updates: list[tuple[str, str, str, int]] = []
+    learned_rules: list[tuple[int, str, str, str]] = []
+    unmatched: list[sqlite3.Row] = []
     unchanged = 0
+    verified_llm_count = 0
+    rejected_llm_count = 0
     stamp = db.now_iso()
 
     for r in rows:
@@ -658,11 +948,11 @@ def auto_categorize_shop(
             brand=r["brand"] or "",
             manufacturer=r["manufacturer"] or "",
             raw_category=raw_cat,
-            rules=rules,
-            shop_index=shop_index,
+            rules=rules_by_shop.get(r["shop_id"], []),
+            shop_index=index_by_shop.get(r["shop_id"], {}),
         )
         if res.method == "unchanged" or res.category == old_cat or is_uncategorized(res.category):
-            unchanged += 1
+            unmatched.append(r)
             continue
         method_counts[res.method] = method_counts.get(res.method, 0) + 1
         breakdown_counter[res.category] += 1
@@ -680,23 +970,99 @@ def auto_categorize_shop(
                 }
             )
 
+    if unmatched:
+        allowed_list = sorted(ALLOWED_CATEGORIES)
+        unmatched_by_id = {int(r["id"]): r for r in unmatched}
+        suggestions_by_id: dict[int, dict] = {}
+        for start in range(0, len(unmatched), LLM_BATCH_SIZE):
+            batch_rows = unmatched[start : start + LLM_BATCH_SIZE]
+            batch_payload = [
+                {
+                    "id": int(r["id"]),
+                    "name": r["name"],
+                    "brand": r["brand"] or "",
+                    "manufacturer": r["manufacturer"] or "",
+                }
+                for r in batch_rows
+            ]
+            batch_out = call_llm_batch(batch_payload, allowed_list, settings=settings)
+            for item in batch_out:
+                try:
+                    pid = int(item.get("id"))
+                except (TypeError, ValueError):
+                    continue
+                if pid in unmatched_by_id:
+                    suggestions_by_id[pid] = item
+
+        for r in unmatched:
+            pid = int(r["id"])
+            old_cat = r["category"] or UNCATEGORIZED_LABEL
+            suggestion = suggestions_by_id.get(pid)
+            if suggestion is None:
+                unchanged += 1
+                continue
+            ok, canonical_cat, _reason = verify_llm_category(
+                r["name"],
+                str(suggestion.get("category") or ""),
+                brand=r["brand"] or "",
+                manufacturer=r["manufacturer"] or "",
+            )
+            if not ok or canonical_cat == old_cat:
+                rejected_llm_count += 1
+                unchanged += 1
+                continue
+            verified_llm_count += 1
+            method_counts["llm_verified"] += 1
+            breakdown_counter[canonical_cat] += 1
+            sub = str(suggestion.get("subcategory") or "").strip() or CANONICAL_SUBCATEGORY.get(canonical_cat, "") or (r["subcategory"] or "")
+            updates.append((canonical_cat, sub, stamp, pid))
+            pat = _derive_rule_pattern(r["name"], r["brand"] or "", str(suggestion.get("pattern") or ""))
+            if pat:
+                learned_rules.append((int(r["shop_id"]), pat, canonical_cat, sub))
+            if len(samples) < 25:
+                samples.append(
+                    {
+                        "product_id": pid,
+                        "name": r["name"],
+                        "old_category": old_cat,
+                        "new_category": canonical_cat,
+                        "method": "llm_verified",
+                        "confidence": 0.9,
+                    }
+                )
+
     if not dry_run and updates:
         with db.transaction(conn):
             conn.executemany(
                 "UPDATE products SET category = ?, subcategory = ?, updated_at = ? WHERE id = ?",
                 updates,
             )
+            for r_shop_id, pat, cat, sub in learned_rules:
+                conn.execute(
+                    "INSERT INTO category_rules (shop_id, pattern, category, subcategory, match_type, priority, created_at) "
+                    "VALUES (?, ?, ?, ?, 'contains', 120, ?) "
+                    "ON CONFLICT(shop_id, pattern, match_type) DO UPDATE SET "
+                    "category = excluded.category, subcategory = excluded.subcategory",
+                    (r_shop_id, pat, cat, sub, stamp),
+                )
             db.enqueue_event(
                 conn,
-                shop_id,
+                sids[0],
                 "products.auto_categorized",
                 f"Skategoryzowano automatycznie {len(updates)} produktów",
-                {"categorized_count": len(updates), "method_counts": method_counts},
+                {
+                    "categorized_count": len(updates),
+                    "verified_llm_count": verified_llm_count,
+                    "rejected_llm_count": rejected_llm_count,
+                    "method_counts": method_counts,
+                },
             )
 
     return {
         "categorized_count": len(updates),
         "unchanged_count": unchanged,
+        "verified_llm_count": verified_llm_count,
+        "rejected_llm_count": rejected_llm_count,
         "method_counts": method_counts,
         "breakdown": [{"category": cat, "count": cnt} for cat, cnt in breakdown_counter.most_common()],
         "samples": samples,

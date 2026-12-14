@@ -69,13 +69,14 @@ def drain_outbox(db_path: Path | str, max_batches: int = 20) -> int:
         conn.close()
 
 
-def outbox_stats(conn: sqlite3.Connection, shop_id: int | None = None) -> dict:
-    if shop_id is None:
+def outbox_stats(conn: sqlite3.Connection, shop_ids: int | list[int] | None = None) -> dict:
+    if shop_ids is None:
         rows = conn.execute("SELECT status, COUNT(*) AS cnt FROM event_outbox GROUP BY status").fetchall()
     else:
+        ph, sids = db.in_clause(db.normalize_shop_ids(shop_ids))
         rows = conn.execute(
-            "SELECT status, COUNT(*) AS cnt FROM event_outbox WHERE shop_id = ? OR shop_id IS NULL GROUP BY status",
-            (shop_id,),
+            f"SELECT status, COUNT(*) AS cnt FROM event_outbox WHERE shop_id IN ({ph}) OR shop_id IS NULL GROUP BY status",
+            sids,
         ).fetchall()
     counts = {"pending": 0, "processing": 0, "done": 0, "failed": 0}
     for r in rows:
@@ -88,17 +89,22 @@ def outbox_stats(conn: sqlite3.Connection, shop_id: int | None = None) -> dict:
     }
 
 
-def list_events(conn: sqlite3.Connection, shop_id: int, limit: int = 30) -> dict:
+def list_events(conn: sqlite3.Connection, shop_ids: int | list[int], limit: int = 30) -> dict:
+    sids = db.normalize_shop_ids(shop_ids)
+    ph, params = db.in_clause(sids)
     rows = conn.execute(
-        "SELECT id, event_type, status, summary, created_at, processed_at "
-        "FROM event_outbox WHERE shop_id = ? OR shop_id IS NULL ORDER BY id DESC LIMIT ?",
-        (shop_id, limit),
+        f"SELECT e.id, e.shop_id, COALESCE(sh.name, '') AS shop_name, e.event_type, e.status, e.summary, e.created_at, e.processed_at "
+        f"FROM event_outbox e LEFT JOIN shops sh ON sh.id = e.shop_id "
+        f"WHERE e.shop_id IN ({ph}) OR e.shop_id IS NULL ORDER BY e.id DESC LIMIT ?",
+        [*params, limit],
     ).fetchall()
     return {
-        "stats": outbox_stats(conn, shop_id),
+        "stats": outbox_stats(conn, sids),
         "items": [
             {
                 "id": r["id"],
+                "shop_id": r["shop_id"],
+                "shop_name": r["shop_name"],
                 "event_type": r["event_type"],
                 "status": r["status"],
                 "summary": r["summary"],

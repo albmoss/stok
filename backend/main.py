@@ -18,10 +18,12 @@ from .schemas import (
     ImportPreviewText,
     InvoiceCreate,
     InvoicePatch,
+    InvoiceReceivePzBody,
     LoadSample,
     OrderCreate,
     OrderStatusPatch,
     ProductCreate,
+    ProductSupplierIn,
     ProductUpdate,
     ReceiptCreate,
     RefillOrderCreate,
@@ -29,6 +31,7 @@ from .schemas import (
     SaleCreate,
     SalesRepCreate,
     SampleKey,
+    ShopScope,
     ShopSwitch,
     StockPatch,
     SupplierCreate,
@@ -65,6 +68,27 @@ def active(conn: sqlite3.Connection) -> int:
     return db.active_shop_id(conn)
 
 
+def selected(conn: sqlite3.Connection) -> list[int]:
+    return db.selected_shop_ids(conn)
+
+
+def resolve_write_shop(
+    conn: sqlite3.Connection,
+    explicit_shop_id: int | None,
+    ref_table: str | None = None,
+    ref_id: int | None = None,
+) -> int:
+    if explicit_shop_id is not None:
+        db.get_shop(conn, explicit_shop_id)
+        return int(explicit_shop_id)
+    sids = selected(conn)
+    if len(sids) > 1 and ref_table and ref_id is not None:
+        row = conn.execute(f"SELECT shop_id FROM {ref_table} WHERE id = ?", (int(ref_id),)).fetchone()
+        if row is not None and int(row["shop_id"]) in sids:
+            return int(row["shop_id"])
+    return active(conn)
+
+
 def _wake_outbox(request: Request) -> None:
     worker = getattr(request.app.state, "outbox_worker", None)
     if worker is not None:
@@ -73,7 +97,7 @@ def _wake_outbox(request: Request) -> None:
 
 @api.get("/health")
 def health():
-    return {"status": "ok", "version": "0.2.0"}
+    return {"status": "ok", "version": "0.3.0"}
 
 
 @api.get("/shops")
@@ -81,11 +105,20 @@ def shops(conn=Conn):
     return queries.list_shops(conn)
 
 
+@api.post("/shops/scope")
+def set_shop_scope(body: ShopScope, conn=Conn):
+    with db.transaction(conn):
+        db.set_selected_shops(conn, body.shop_ids)
+    return queries.list_shops(conn)
+
+
 @api.post("/shops/switch")
 def switch_shop(body: ShopSwitch, conn=Conn):
     with db.transaction(conn):
         db.set_active_shop(conn, body.shop_id)
-    return {"active_shop_id": body.shop_id, "shop": queries.shop_dict(conn, body.shop_id)}
+    state = queries.list_shops(conn)
+    state["shop"] = queries.shop_dict(conn, body.shop_id)
+    return state
 
 
 @api.post("/shops/load-sample")
@@ -96,8 +129,8 @@ def load_sample(body: LoadSample, request: Request, conn=Conn):
 
 
 @api.get("/dashboard")
-def dashboard(conn=Conn):
-    return queries.dashboard(conn, active(conn))
+def dashboard(days: int = Query(default=7, ge=1, le=90), conn=Conn):
+    return queries.dashboard(conn, selected(conn), days=days)
 
 
 @api.get("/products")
@@ -114,7 +147,7 @@ def products(
 ):
     return queries.list_products(
         conn,
-        active(conn),
+        selected(conn),
         q=q,
         category=category,
         brand=brand,
@@ -128,7 +161,7 @@ def products(
 
 @api.post("/products", status_code=201)
 def create_product(body: ProductCreate, request: Request, conn=Conn):
-    shop_id = active(conn)
+    shop_id = resolve_write_shop(conn, body.shop_id, "suppliers", body.supplier_id)
     product_id = db.create_product(conn, shop_id, body.model_dump())
     _wake_outbox(request)
     return {"item": queries.get_product(conn, shop_id, product_id)}
@@ -136,7 +169,7 @@ def create_product(body: ProductCreate, request: Request, conn=Conn):
 
 @api.post("/products/auto-categorize")
 def auto_categorize_products(body: AutoCategorizeRequest, request: Request, conn=Conn):
-    res = categorizer.auto_categorize_shop(conn, active(conn), dry_run=body.dry_run, only_uncategorized=body.only_uncategorized)
+    res = categorizer.auto_categorize_shop(conn, selected(conn), dry_run=body.dry_run, only_uncategorized=body.only_uncategorized)
     if not body.dry_run and res["categorized_count"] > 0:
         _wake_outbox(request)
     return res
@@ -144,40 +177,62 @@ def auto_categorize_products(body: AutoCategorizeRequest, request: Request, conn
 
 @api.post("/products/bulk-category")
 def bulk_category_products(body: BulkCategoryRequest, request: Request, conn=Conn):
-    updated = db.bulk_update_category(conn, active(conn), body.product_ids, body.category, body.subcategory)
+    updated = db.bulk_update_category(conn, selected(conn), body.product_ids, body.category, body.subcategory)
     _wake_outbox(request)
     return {"updated_count": updated, "category": body.category.strip()}
 
 
+@api.get("/products/{product_id}")
+def get_product(product_id: int, conn=Conn):
+    return {"item": queries.get_product(conn, selected(conn), product_id)}
+
+
 @api.put("/products/{product_id}")
 def update_product(product_id: int, body: ProductUpdate, conn=Conn):
-    shop_id = active(conn)
+    shop_id = db.resolve_record_shop(conn, "products", product_id, selected(conn), f"Produkt {product_id} nie istnieje")
     db.update_product(conn, shop_id, product_id, body.model_dump(exclude_unset=True))
     return {"item": queries.get_product(conn, shop_id, product_id)}
 
 
 @api.patch("/products/{product_id}/stock")
 def patch_stock(product_id: int, body: StockPatch, request: Request, conn=Conn):
-    shop_id = active(conn)
+    shop_id = db.resolve_record_shop(conn, "products", product_id, selected(conn), f"Produkt {product_id} nie istnieje")
     db.adjust_stock(conn, shop_id, product_id, body.delta, body.set_qty, body.reason)
+    _wake_outbox(request)
+    return {"item": queries.get_product(conn, shop_id, product_id)}
+
+
+@api.post("/products/{product_id}/suppliers")
+def upsert_product_supplier(product_id: int, body: ProductSupplierIn, request: Request, conn=Conn):
+    shop_id = db.resolve_record_shop(conn, "products", product_id, selected(conn), f"Produkt {product_id} nie istnieje")
+    db.upsert_product_supplier(conn, shop_id, product_id, body.model_dump())
+    _wake_outbox(request)
+    return {"item": queries.get_product(conn, shop_id, product_id)}
+
+
+@api.delete("/products/{product_id}/suppliers/{supplier_id}")
+def delete_product_supplier(product_id: int, supplier_id: int, request: Request, conn=Conn):
+    shop_id = db.resolve_record_shop(conn, "products", product_id, selected(conn), f"Produkt {product_id} nie istnieje")
+    db.remove_product_supplier(conn, shop_id, product_id, supplier_id)
     _wake_outbox(request)
     return {"item": queries.get_product(conn, shop_id, product_id)}
 
 
 @api.delete("/products/{product_id}")
 def delete_product(product_id: int, conn=Conn):
-    db.delete_product(conn, active(conn), product_id)
+    shop_id = db.resolve_record_shop(conn, "products", product_id, selected(conn), f"Produkt {product_id} nie istnieje")
+    db.delete_product(conn, shop_id, product_id)
     return {"deleted": True, "id": product_id}
 
 
 @api.get("/suppliers")
 def suppliers(conn=Conn):
-    return queries.list_suppliers(conn, active(conn))
+    return queries.list_suppliers(conn, selected(conn))
 
 
 @api.post("/suppliers", status_code=201)
 def create_supplier(body: SupplierCreate, request: Request, conn=Conn):
-    shop_id = active(conn)
+    shop_id = resolve_write_shop(conn, body.shop_id)
     supplier_id = db.create_supplier(conn, shop_id, body.model_dump())
     _wake_outbox(request)
     return {"item": queries.get_supplier(conn, shop_id, supplier_id)}
@@ -185,12 +240,12 @@ def create_supplier(body: SupplierCreate, request: Request, conn=Conn):
 
 @api.get("/sales-reps")
 def sales_reps(conn=Conn):
-    return queries.list_sales_reps(conn, active(conn))
+    return queries.list_sales_reps(conn, selected(conn))
 
 
 @api.post("/sales-reps", status_code=201)
 def create_sales_rep(body: SalesRepCreate, request: Request, conn=Conn):
-    shop_id = active(conn)
+    shop_id = resolve_write_shop(conn, body.shop_id, "suppliers", body.supplier_id)
     rep_id = db.create_sales_rep(conn, shop_id, body.model_dump())
     _wake_outbox(request)
     return {"item": queries.get_sales_rep(conn, shop_id, rep_id)}
@@ -198,12 +253,14 @@ def create_sales_rep(body: SalesRepCreate, request: Request, conn=Conn):
 
 @api.get("/orders")
 def orders(order_type: Literal["all", "supplier", "customer"] = "all", status: str = "", conn=Conn):
-    return queries.list_orders(conn, active(conn), order_type, status)
+    return queries.list_orders(conn, selected(conn), order_type, status)
 
 
 @api.post("/orders", status_code=201)
 def create_order(body: OrderCreate, request: Request, conn=Conn):
-    shop_id = active(conn)
+    ref_table = "suppliers" if body.supplier_id is not None else "products"
+    ref_id = body.supplier_id if body.supplier_id is not None else (body.items[0].product_id if body.items else None)
+    shop_id = resolve_write_shop(conn, body.shop_id, ref_table, ref_id)
     order_id = db.create_order(
         conn,
         shop_id,
@@ -215,6 +272,7 @@ def create_order(body: OrderCreate, request: Request, conn=Conn):
         expected_date=body.expected_date,
         notes=body.notes,
         status=body.status,
+        origin=body.origin,
     )
     _wake_outbox(request)
     return {"item": queries.get_order(conn, shop_id, order_id)}
@@ -222,7 +280,7 @@ def create_order(body: OrderCreate, request: Request, conn=Conn):
 
 @api.post("/orders/from-refill", status_code=201)
 def create_order_from_refill(body: RefillOrderCreate, request: Request, conn=Conn):
-    shop_id = active(conn)
+    shop_id = resolve_write_shop(conn, body.shop_id, "suppliers", body.supplier_id)
     custom = [i.model_dump() for i in body.items] if body.items else None
     order_id, subject, email = forecast.create_refill_order(conn, shop_id, body.supplier_id, custom_items=custom, status=body.status)
     _wake_outbox(request)
@@ -231,26 +289,35 @@ def create_order_from_refill(body: RefillOrderCreate, request: Request, conn=Con
 
 @api.patch("/orders/{order_id}/status")
 def order_status(order_id: int, body: OrderStatusPatch, request: Request, conn=Conn):
-    shop_id = active(conn)
-    db.set_order_status(conn, shop_id, order_id, body.status)
+    shop_id = db.resolve_record_shop(conn, "orders", order_id, selected(conn), f"Zamówienie {order_id} nie istnieje")
+    received = [i.model_dump() for i in body.received_items] if body.received_items else None
+    db.set_order_status(conn, shop_id, order_id, body.status, received_items=received)
     _wake_outbox(request)
     return {"item": queries.get_order(conn, shop_id, order_id)}
 
 
 @api.delete("/orders/{order_id}")
 def delete_order(order_id: int, conn=Conn):
-    db.delete_order(conn, active(conn), order_id)
+    shop_id = db.resolve_record_shop(conn, "orders", order_id, selected(conn), f"Zamówienie {order_id} nie istnieje")
+    db.delete_order(conn, shop_id, order_id)
     return {"deleted": True, "id": order_id}
 
 
 @api.get("/receipts")
-def receipts(conn=Conn):
-    return queries.list_receipts(conn, active(conn))
+def receipts(
+    q: str = "",
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=25, ge=1, le=200),
+    conn=Conn,
+):
+    return queries.list_receipts(conn, selected(conn), q=q, page=page, page_size=page_size)
 
 
 @api.post("/receipts", status_code=201)
 def create_receipt(body: ReceiptCreate, request: Request, conn=Conn):
-    shop_id = active(conn)
+    ref_table = "suppliers" if body.supplier_id is not None else "products"
+    ref_id = body.supplier_id if body.supplier_id is not None else (body.items[0].product_id if body.items else None)
+    shop_id = resolve_write_shop(conn, body.shop_id, ref_table, ref_id)
     receipt_id = db.create_receipt(
         conn,
         shop_id,
@@ -265,12 +332,12 @@ def create_receipt(body: ReceiptCreate, request: Request, conn=Conn):
 
 @api.get("/pos/registers")
 def pos_registers(conn=Conn):
-    return queries.list_registers(conn, active(conn))
+    return queries.list_registers(conn, selected(conn))
 
 
 @api.post("/pos/registers", status_code=201)
 def create_pos_register(body: RegisterCreate, request: Request, conn=Conn):
-    shop_id = active(conn)
+    shop_id = resolve_write_shop(conn, body.shop_id)
     reg_id = db.create_register(conn, shop_id, body.model_dump())
     _wake_outbox(request)
     return {"item": queries.get_register(conn, shop_id, reg_id)}
@@ -280,16 +347,28 @@ def create_pos_register(body: RegisterCreate, request: Request, conn=Conn):
 def sales(
     days: int = Query(default=30, ge=1, le=366),
     register_id: int | None = None,
+    payment_method: str = "",
+    q: str = "",
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=50, ge=1, le=200),
+    page_size: int = Query(default=25, ge=1, le=200),
     conn=Conn,
 ):
-    return queries.list_sales(conn, active(conn), days=days, register_id=register_id, page=page, page_size=page_size)
+    return queries.list_sales(
+        conn,
+        selected(conn),
+        days=days,
+        register_id=register_id,
+        payment_method=payment_method,
+        q=q,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @api.post("/sales", status_code=201)
 def create_sale(body: SaleCreate, request: Request, conn=Conn):
-    shop_id = active(conn)
+    ref_id = body.items[0].product_id if body.items else None
+    shop_id = resolve_write_shop(conn, body.shop_id, "products", ref_id)
     sale_id, _ = db.create_sale(
         conn,
         shop_id,
@@ -305,13 +384,28 @@ def create_sale(body: SaleCreate, request: Request, conn=Conn):
 
 
 @api.get("/invoices")
-def invoices(doc_type: Literal["all", "purchase", "sale", "return"] = "all", status: str = "", conn=Conn):
-    return queries.list_invoices(conn, active(conn), doc_type=doc_type, status=status)
+def invoices(
+    q: str = "",
+    doc_type: Literal["all", "purchase", "sale", "return"] = "all",
+    status: str = "",
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=25, ge=1, le=200),
+    conn=Conn,
+):
+    return queries.list_invoices(
+        conn,
+        selected(conn),
+        q=q,
+        doc_type=doc_type,
+        status=status,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @api.post("/invoices", status_code=201)
 def create_invoice(body: InvoiceCreate, request: Request, conn=Conn):
-    shop_id = active(conn)
+    shop_id = resolve_write_shop(conn, body.shop_id, "suppliers", body.supplier_id)
     invoice_id = db.create_invoice(
         conn,
         shop_id,
@@ -337,16 +431,17 @@ def create_invoice(body: InvoiceCreate, request: Request, conn=Conn):
 
 
 @api.post("/invoices/{invoice_id}/receive-pz")
-def invoice_receive_pz(invoice_id: int, request: Request, conn=Conn):
-    shop_id = active(conn)
-    inv_id, rec_id = db.receive_invoice_pz(conn, shop_id, invoice_id)
+def invoice_receive_pz(invoice_id: int, request: Request, body: InvoiceReceivePzBody | None = None, conn=Conn):
+    shop_id = db.resolve_record_shop(conn, "invoices", invoice_id, selected(conn), f"Faktura {invoice_id} nie istnieje")
+    custom = [i.model_dump() for i in body.items] if body and body.items else None
+    inv_id, rec_id = db.receive_invoice_pz(conn, shop_id, invoice_id, custom_items=custom)
     _wake_outbox(request)
     return {"invoice": queries.get_invoice(conn, shop_id, inv_id), "receipt": queries.get_receipt(conn, shop_id, rec_id)}
 
 
 @api.patch("/invoices/{invoice_id}")
 def patch_invoice(invoice_id: int, body: InvoicePatch, request: Request, conn=Conn):
-    shop_id = active(conn)
+    shop_id = db.resolve_record_shop(conn, "invoices", invoice_id, selected(conn), f"Faktura {invoice_id} nie istnieje")
     db.update_invoice(conn, shop_id, invoice_id, status=body.status, accounting_exported=body.accounting_exported)
     _wake_outbox(request)
     return {"item": queries.get_invoice(conn, shop_id, invoice_id)}
@@ -421,6 +516,7 @@ def import_commit(body: ImportCommit, request: Request, conn=Conn):
         register_id=body.register_id,
         save_profile_name=body.save_profile_name,
         encoding=body.encoding,
+        shop_id=body.shop_id,
     )
     _wake_outbox(request)
     return res
@@ -428,7 +524,7 @@ def import_commit(body: ImportCommit, request: Request, conn=Conn):
 
 @api.get("/events")
 def events(limit: int = Query(default=30, ge=1, le=200), conn=Conn):
-    return outbox.list_events(conn, active(conn), limit=limit)
+    return outbox.list_events(conn, selected(conn), limit=limit)
 
 
 def _error(status: int):
@@ -481,7 +577,7 @@ def create_app(db_path: Path | str | None = None, frontend_dir: Path | str | Non
         finally:
             await worker.stop()
 
-    app = FastAPI(title="Stok", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title="Stok", version="0.3.0", lifespan=lifespan)
     app.state.db_path = path
     app.state.frontend_dir = Path(frontend_dir) if frontend_dir else FRONTEND_DIR
     app.state.outbox_worker = worker
@@ -498,5 +594,5 @@ def create_app(db_path: Path | str | None = None, frontend_dir: Path | str | Non
 def run() -> None:
     settings = get_settings()
     app = create_app()
-    print(f"Stok v2: http://{settings.host}:{settings.port} (baza: {settings.db_path})")
+    print(f"Stok v3: http://{settings.host}:{settings.port} (baza: {settings.db_path})")
     uvicorn.run(app, host=settings.host, port=settings.port, log_level="info")

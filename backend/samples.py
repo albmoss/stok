@@ -682,10 +682,41 @@ def _seed_shop(
     )
 
     prod_rows = conn.execute(
-        "SELECT id, sku, ean, name, unit, purchase_price, sell_price, vat_rate, stock_qty, min_stock, supplier_id "
+        "SELECT id, sku, ean, name, unit, purchase_price, sell_price, vat_rate, stock_qty, min_stock, supplier_id, sales_rep_id "
         "FROM products WHERE shop_id = ? ORDER BY id",
         (shop_id,),
     ).fetchall()
+
+    sup_lead_by_id = {sup_ids[idx]: int(suppliers_spec[idx][4]) for idx in range(len(sup_ids))}
+    ps_tuples = []
+    for p in prod_rows:
+        primary_sid = p["supplier_id"]
+        if primary_sid is None:
+            continue
+        ps_tuples.append(
+            (
+                p["id"],
+                primary_sid,
+                p["sales_rep_id"],
+                float(p["purchase_price"]),
+                sup_lead_by_id.get(primary_sid, 3),
+                1,
+            )
+        )
+        if len(sup_ids) >= 2 and rng.random() < 0.36:
+            alt_pool = [sid for sid in sup_ids if sid != primary_sid]
+            alt_count = 1 if rng.random() < 0.65 else min(2, len(alt_pool))
+            for alt_sid in rng.sample(alt_pool, k=alt_count):
+                alt_reps = rep_ids_by_sup.get(alt_sid, [])
+                alt_rep_id = alt_reps[0] if alt_reps else None
+                alt_price = round(max(0.1, float(p["purchase_price"]) * rng.uniform(0.95, 1.09)), 2)
+                alt_lead = max(1, sup_lead_by_id.get(alt_sid, 3) + rng.choice([-1, 0, 1]))
+                ps_tuples.append((p["id"], alt_sid, alt_rep_id, alt_price, alt_lead, 0))
+    conn.executemany(
+        "INSERT OR IGNORE INTO product_suppliers (product_id, supplier_id, sales_rep_id, purchase_price, lead_time_days, is_primary) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        ps_tuples,
+    )
 
     cashiers = ["Anna Kowalska", "Piotr Zieliński", "Katarzyna Nowak", "Marek Wiśniewski"]
     payments = ["card", "card", "card", "cash", "blik", "blik"]
@@ -771,6 +802,12 @@ def _seed_shop(
             [(rid, p["id"], float(rng.choice([12, 18, 24, 30])), float(p["purchase_price"])) for p in sample_p],
         )
 
+    supplier_origins = [
+        ("refill", "Zamówienie wygenerowane z planu uzupełnień"),
+        ("manual", "Zamówienie ręczne na uzupełnienie ekspozycji"),
+        ("refill", "Uzupełnienie braków krytycznych"),
+        ("import", "Zamówienie zaimportowane z arkusza hurtowni"),
+    ]
     for i in range(open_supplier_orders):
         sid = sup_ids[i % len(sup_ids)]
         sup_name = suppliers_spec[i % len(suppliers_spec)][0]
@@ -779,10 +816,11 @@ def _seed_shop(
         status = "sent" if i < max(1, open_supplier_orders - 1) else "draft"
         exp = (today + timedelta(days=i + 1)).isoformat()
         ord_no = f"ZD/{today.year:04d}/{today.month:02d}/{i + 1:03d}"
+        origin, note = supplier_origins[i % len(supplier_origins)]
         cur = conn.execute(
-            "INSERT INTO orders (shop_id, order_number, order_type, counterparty_name, supplier_id, sales_rep_id, status, expected_date, created_at, notes) "
-            "VALUES (?, ?, 'supplier', ?, ?, ?, ?, ?, ?, ?)",
-            (shop_id, ord_no, sup_name, sid, rep_id, status, exp, stamp, "Zamówienie na uzupełnienie braków"),
+            "INSERT INTO orders (shop_id, order_number, order_type, origin, counterparty_name, supplier_id, sales_rep_id, status, expected_date, created_at, notes) "
+            "VALUES (?, ?, 'supplier', ?, ?, ?, ?, ?, ?, ?, ?)",
+            (shop_id, ord_no, origin, sup_name, sid, rep_id, status, exp, stamp, note),
         )
         oid = cur.lastrowid
         sup_prods = prods_by_sup.get(sid, prod_rows[:8])
@@ -804,8 +842,8 @@ def _seed_shop(
         ord_no = f"ZK/{today.year:04d}/{today.month:02d}/{i + 1:03d}"
         exp = (today + timedelta(days=i + 2)).isoformat()
         cur = conn.execute(
-            "INSERT INTO orders (shop_id, order_number, order_type, counterparty_name, status, expected_date, created_at, notes) "
-            "VALUES (?, ?, 'customer', ?, ?, ?, ?, ?)",
+            "INSERT INTO orders (shop_id, order_number, order_type, origin, counterparty_name, status, expected_date, created_at, notes) "
+            "VALUES (?, ?, 'customer', 'customer', ?, ?, ?, ?, ?)",
             (shop_id, ord_no, cname, "sent" if i % 2 == 0 else "draft", exp, stamp, "Zamówienie stałego klienta"),
         )
         oid = cur.lastrowid

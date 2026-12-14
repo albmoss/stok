@@ -1,9 +1,27 @@
 import { h, fmt, debounce } from './dom.js';
 import { icon } from './icons.js';
 import { api, qs } from './api.js';
+import { isMultiShop } from './store.js';
 
 export function badge(label, tone = 'neutral', ic = null) {
   return h('span', { class: ['badge', `tone-${tone}`] }, ic && icon(ic, 12), label);
+}
+
+export function shopTag(shopName) {
+  if (!isMultiShop() || !shopName) return null;
+  return h('span', { class: 'shop-tag', title: shopName }, icon('store', 11), shopName);
+}
+
+export function supplierAvatar(name, seed = 0) {
+  const label = String(name || '?').trim();
+  const words = label.split(/\s+/).filter(Boolean);
+  const initials = words.length >= 2
+    ? `${words[0][0]}${words[1][0]}`.toUpperCase()
+    : label.slice(0, 2).toUpperCase();
+  let hash = Number(seed) || 0;
+  for (let i = 0; i < label.length; i += 1) hash = (hash * 31 + label.charCodeAt(i)) % 997;
+  const tone = Math.abs(hash) % 6;
+  return h('span', { class: ['sup-avatar', `sup-tone-${tone}`], 'aria-hidden': 'true' }, initials || 'D');
 }
 
 export function loadingState(text = 'Wczytywanie...') {
@@ -139,24 +157,95 @@ export function daysBadge(daysLeft, stockQty) {
   return badge(fmt.days(d), 'ok');
 }
 
-export function barChart7d(days) {
-  const list = Array.isArray(days) ? days.slice(-7) : [];
-  if (!list.length) return emptyState('Brak danych sprzedaży');
-  const max = Math.max(...list.map((d) => Number(d.revenue_pln) || 0), 1);
+export function barChart(days, { compact = false } = {}) {
+  const raw = Array.isArray(days) ? days : [];
+  if (!raw.length) return emptyState('Brak danych sprzedaży');
+
+  let bars = raw.map((d) => ({
+    label: raw.length <= 7 ? (fmt.weekday(d.date) || fmt.dateShort(d.date)) : fmt.dateShort(d.date),
+    tip: `${fmt.date(d.date)}: ${fmt.money(d.revenue_pln)} (${fmt.num(d.units)} szt.)`,
+    value: Number(d.revenue_pln) || 0
+  }));
+
+  if (raw.length > 35) {
+    const bucketSize = Math.ceil(raw.length / 18);
+    bars = [];
+    for (let i = 0; i < raw.length; i += bucketSize) {
+      const slice = raw.slice(i, i + bucketSize);
+      const sumRev = slice.reduce((a, x) => a + (Number(x.revenue_pln) || 0), 0);
+      const sumUnits = slice.reduce((a, x) => a + (Number(x.units) || 0), 0);
+      const first = slice[0];
+      const last = slice[slice.length - 1];
+      bars.push({
+        label: fmt.dateShort(first.date),
+        tip: `${fmt.dateShort(first.date)} - ${fmt.dateShort(last.date)}: ${fmt.money(sumRev)} (${fmt.num(sumUnits)} szt.)`,
+        value: sumRev
+      });
+    }
+  }
+
+  const max = Math.max(...bars.map((b) => b.value), 1);
+  const dense = bars.length > 10;
+  const labelStep = bars.length > 16 ? Math.ceil(bars.length / 6) : bars.length > 10 ? 2 : 1;
+
   return h(
     'div',
-    { class: 'chart-bars' },
-    list.map((d) => {
-      const val = Number(d.revenue_pln) || 0;
-      const pct = Math.max(8, Math.round((val / max) * 100));
+    {
+      class: ['chart-bars', compact && 'is-compact', dense && 'is-dense'],
+      style: { gridTemplateColumns: `repeat(${bars.length}, minmax(0, 1fr))` }
+    },
+    bars.map((b, idx) => {
+      const pct = b.value > 0 ? Math.max(8, Math.round((b.value / max) * 100)) : 4;
+      const showLabel = idx === 0 || idx === bars.length - 1 || idx % labelStep === 0;
+      const valText = b.value >= 1000 ? `${fmt.one(b.value / 1000)}k` : fmt.num(Math.round(b.value));
       return h(
         'div',
-        { class: 'chart-col', title: `${fmt.date(d.date)}: ${fmt.money(val)} (${fmt.num(d.units)} szt.)` },
-        h('span', { class: 'chart-val' }, val >= 1000 ? `${fmt.one(val / 1000)}k` : fmt.num(Math.round(val))),
-        h('div', { class: 'chart-track' }, h('div', { class: 'chart-fill', style: { height: `${pct}%` } })),
-        h('span', { class: 'chart-day' }, fmt.weekday(d.date) || fmt.dateShort(d.date))
+        { class: 'chart-col', title: b.tip },
+        !dense && h('span', { class: 'chart-val' }, valText),
+        h('div', { class: 'chart-track' }, h('div', { class: ['chart-fill', b.value === 0 && 'is-zero'], style: { height: `${pct}%` } })),
+        h('span', { class: 'chart-day' }, showLabel ? b.label : '')
       );
     })
+  );
+}
+
+export function barChart7d(days) {
+  return barChart(Array.isArray(days) ? days.slice(-7) : [], { compact: true });
+}
+
+export function paginationBar({ page, totalPages, total, unitLabel = 'poz.', onPage }) {
+  const safePage = Math.max(1, Number(page) || 1);
+  const safeTotalPages = Math.max(1, Number(totalPages) || 1);
+  return h(
+    'div',
+    { class: 'pagination' },
+    h('span', { class: 'pagination-info' }, `Strona ${safePage} z ${safeTotalPages} (${fmt.num(total || 0)} ${unitLabel})`),
+    h(
+      'div',
+      { class: 'pagination-btns' },
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'btn btn-sm',
+          disabled: safePage <= 1,
+          onclick: () => onPage(Math.max(1, safePage - 1))
+        },
+        icon('chevronLeft', 14),
+        'Poprzednia'
+      ),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'btn btn-sm',
+          disabled: safePage >= safeTotalPages,
+          onclick: () => onPage(Math.min(safeTotalPages, safePage + 1))
+        },
+        'Następna',
+        icon('chevronRight', 14)
+      )
+    )
   );
 }
 

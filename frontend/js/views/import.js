@@ -1,7 +1,7 @@
 import { h, fmt } from '../dom.js';
 import { icon } from '../icons.js';
 import { api } from '../api.js';
-import { emit, navigateTo } from '../store.js';
+import { store, emit, navigateTo, isMultiShop, selectedShops } from '../store.js';
 import { IMPORT_KIND, IMPORT_FIELDS, EVENT_STATUS, statusBadge } from '../labels.js';
 import { badge, emptyState, field, toast, toastError } from '../ui.js';
 
@@ -9,6 +9,7 @@ const state = {
   preview: null,
   mapping: {},
   mode: 'merge',
+  targetShopId: null,
   shopName: '',
   registerId: '',
   saveProfileName: '',
@@ -36,10 +37,35 @@ export default {
     const samples = samplesRes?.files || [];
     const registers = regRes?.items || [];
     if (!state.registerId && registers[0]?.id) state.registerId = String(registers[0].id);
+    if (!state.targetShopId) state.targetShopId = store.activeShopId;
 
+    const stepperSlot = h('div');
     const previewSlot = h('div');
     const resultSlot = h('div');
     const eventsSlot = h('div');
+
+    function paintStepper() {
+      const step = state.lastResult ? 3 : state.preview ? 2 : 1;
+      const defs = [
+        { n: 1, title: 'Wybierz plik lub testowy eksport' },
+        { n: 2, title: 'Sprawdź dane i auto-kategoryzację' },
+        { n: 3, title: 'Zapisz do bazy' }
+      ];
+      stepperSlot.replaceChildren(
+        h(
+          'div',
+          { class: 'import-steps' },
+          defs.map((d) =>
+            h(
+              'div',
+              { class: ['import-step', step === d.n && 'is-active', step > d.n && 'is-done'] },
+              h('span', { class: 'import-step-num' }, step > d.n ? icon('check', 13) : String(d.n)),
+              h('span', { class: 'import-step-title' }, d.title)
+            )
+          )
+        )
+      );
+    }
 
     async function loadEvents() {
       try {
@@ -123,6 +149,7 @@ export default {
       state.mapping = { ...(data?.suggested_mapping || {}) };
       state.lastResult = null;
       resultSlot.replaceChildren();
+      paintStepper();
       paintPreview();
     }
 
@@ -134,7 +161,8 @@ export default {
         filename: p.filename,
         import_kind: p.import_kind,
         delimiter: p.detected_delimiter || undefined,
-        encoding: p.detected_encoding || undefined
+        encoding: p.detected_encoding || undefined,
+        shop_id: state.mode !== 'new_shop' && state.targetShopId ? Number(state.targetShopId) : undefined
       };
       if (p.import_kind === 'catalog') {
         body.mapping = state.mapping;
@@ -150,6 +178,7 @@ export default {
         state.lastResult = res;
         state.preview = null;
         previewSlot.replaceChildren();
+        paintStepper();
         paintResult();
         emit('shops-refresh');
         loadEvents();
@@ -173,7 +202,7 @@ export default {
           badge(`Dodano: ${fmt.num(r.imported_count ?? 0)}`, 'ok'),
           badge(`Zaktualizowano: ${fmt.num(r.updated_count ?? 0)}`, 'accent'),
           Number(r.skipped_count) > 0 && badge(`Pominięto: ${fmt.num(r.skipped_count)}`, 'warn'),
-          Number(r.auto_categorized_count) > 0 && badge(`Auto-kat.: ${fmt.num(r.auto_categorized_count)}`, 'neutral')
+          Number(r.auto_categorized_count) > 0 && badge(`Auto-kategoryzacja: ${fmt.num(r.auto_categorized_count)}`, 'ok')
         ];
         nextBtn = h('button', { type: 'button', class: 'btn btn-primary btn-sm', onclick: () => navigateTo('magazyn') }, 'Otwórz magazyn');
       } else if (r.import_kind === 'pos_sales') {
@@ -201,7 +230,7 @@ export default {
           h(
             'div',
             { class: 'section-head' },
-            h('h2', { class: 'section-title' }, icon('check', 17), 'Wynik importu', badge(kind.label, kind.tone)),
+            h('h2', { class: 'section-title' }, icon('check', 17), 'Zapisano do bazy', badge(kind.label, kind.tone)),
             nextBtn
           ),
           h('div', { class: 'chip-group' }, metrics),
@@ -221,6 +250,35 @@ export default {
       const rows = p.normalized_rows || p.sample_rows || [];
       const warnings = p.warnings || [];
       const cols = rows.length ? Object.keys(rows[0]).slice(0, 8) : [];
+      const autoCatCount = Number(p.auto_categorized_count) || 0;
+      const verifiedLlmCount = Number(p.verified_llm_count) || 0;
+      const autoCats = rows.map((r) => r.category).filter((c) => c && c !== 'Inne' && c !== 'Bez kategorii');
+      const uniqueCats = [...new Set(autoCats)].slice(0, 8);
+
+      const autoCatBanner = p.import_kind === 'catalog'
+        ? h(
+            'div',
+            { class: 'autocat-banner' },
+            h(
+              'div',
+              { class: 'autocat-banner-main' },
+              icon('wand', 16),
+              h(
+                'div',
+                null,
+                h('strong', null, autoCatCount > 0 ? `Auto-kategoryzacja rozpoznała ${fmt.num(autoCatCount)} produktów bez kategorii` : 'Kategorie zostały sprawdzone'),
+                h(
+                  'div',
+                  { class: 'line-row-sub' },
+                  verifiedLlmCount > 0
+                    ? `Reguły i słownik + ${fmt.num(verifiedLlmCount)} zweryfikowanych przez model`
+                    : 'Dopasowanie regułami i słownikiem przed zapisem do kartoteki'
+                )
+              )
+            ),
+            uniqueCats.length > 0 && h('div', { class: 'chip-group' }, uniqueCats.map((c) => badge(c, 'neutral')))
+          )
+        : null;
 
       const mappingSection = p.import_kind === 'catalog' && headers.length > 0
         ? h(
@@ -254,12 +312,23 @@ export default {
           )
         : null;
 
+      const multiShopSelect = isMultiShop() && state.mode !== 'new_shop'
+        ? field(
+            'Sklep docelowy',
+            h(
+              'select',
+              { class: 'select', onchange: (e) => { state.targetShopId = Number(e.target.value); } },
+              selectedShops().map((s) => h('option', { value: String(s.id), selected: String(s.id) === String(state.targetShopId) }, s.name))
+            )
+          )
+        : null;
+
       const optionsRow = p.import_kind === 'catalog'
         ? h(
             'div',
             { class: 'form-grid-3' },
             field(
-              'Tryb importu',
+              'Tryb zapisu',
               h(
                 'select',
                 {
@@ -269,16 +338,16 @@ export default {
                     paintPreview();
                   }
                 },
-                h('option', { value: 'merge', selected: state.mode === 'merge' }, 'Scal z aktywnym sklepem'),
+                h('option', { value: 'merge', selected: state.mode === 'merge' }, 'Scal ze sklepem'),
                 h('option', { value: 'new_shop', selected: state.mode === 'new_shop' }, 'Utwórz nowy sklep')
               )
             ),
             state.mode === 'new_shop'
               ? field('Nazwa nowego sklepu', h('input', { type: 'text', class: 'input', placeholder: 'np. Sklep Osiedlowy', value: state.shopName, oninput: (e) => { state.shopName = e.target.value; } }))
-              : field('Zapisz profil mapowania', h('input', { type: 'text', class: 'input', placeholder: 'Opcjonalna nazwa profilu', value: state.saveProfileName, oninput: (e) => { state.saveProfileName = e.target.value; } })),
+              : (multiShopSelect || field('Zapisz profil mapowania', h('input', { type: 'text', class: 'input', placeholder: 'Opcjonalna nazwa profilu', value: state.saveProfileName, oninput: (e) => { state.saveProfileName = e.target.value; } }))),
             h('div', { style: { display: 'flex', alignItems: 'flex-end', justifyContent: 'flex-end', gap: '8px' } },
-              h('button', { type: 'button', class: 'btn', onclick: () => { state.preview = null; paintPreview(); } }, 'Anuluj'),
-              h('button', { type: 'button', class: 'btn btn-primary', onclick: commitImport }, icon('check', 15), 'Importuj do bazy')
+              h('button', { type: 'button', class: 'btn', onclick: () => { state.preview = null; paintStepper(); paintPreview(); } }, 'Anuluj'),
+              h('button', { type: 'button', class: 'btn btn-primary', onclick: commitImport }, icon('check', 15), 'Zapisz do bazy')
             )
           )
         : h(
@@ -294,10 +363,10 @@ export default {
                     registers.map((r) => h('option', { value: String(r.id), selected: String(r.id) === String(state.registerId) }, `${r.name} (${r.code})`))
                   )
                 )
-              : h('div'),
+              : (multiShopSelect || h('div')),
             h('div', { style: { display: 'flex', alignItems: 'flex-end', justifyContent: 'flex-end', gap: '8px' } },
-              h('button', { type: 'button', class: 'btn', onclick: () => { state.preview = null; paintPreview(); } }, 'Anuluj'),
-              h('button', { type: 'button', class: 'btn btn-primary', onclick: commitImport }, icon('check', 15), 'Importuj do bazy')
+              h('button', { type: 'button', class: 'btn', onclick: () => { state.preview = null; paintStepper(); paintPreview(); } }, 'Anuluj'),
+              h('button', { type: 'button', class: 'btn btn-primary', onclick: commitImport }, icon('check', 15), 'Zapisz do bazy')
             )
           );
 
@@ -317,10 +386,10 @@ export default {
               p.detected_format && badge(String(p.detected_format).toUpperCase(), 'neutral'),
               p.detected_encoding && badge(p.detected_encoding, 'neutral'),
               p.detected_delimiter && badge(`Sep: ${p.detected_delimiter}`, 'neutral'),
-              badge(`${fmt.num(p.row_count ?? rows.length)} wierszy`, 'accent'),
-              Number(p.auto_categorized_count) > 0 && badge(`Auto-kat.: ${fmt.num(p.auto_categorized_count)}`, 'ok')
+              badge(`${fmt.num(p.row_count ?? rows.length)} wierszy`, 'accent')
             )
           ),
+          autoCatBanner,
           warnings.length > 0 && h('div', { class: 'warn-box' }, warnings.slice(0, 6).map((w) => h('span', null, w))),
           mappingSection,
           rows.length > 0 &&
@@ -421,10 +490,11 @@ export default {
       )
     );
 
+    paintStepper();
     paintPreview();
     paintResult();
     paintEvents(eventsRes);
 
-    root.replaceChildren(head, samplePills, dropzone, previewSlot, resultSlot, eventsSlot);
+    root.replaceChildren(head, stepperSlot, samplePills, dropzone, previewSlot, resultSlot, eventsSlot);
   }
 };

@@ -1,9 +1,302 @@
 import { h, fmt, isoDate, addDays, round2, toNum } from './dom.js';
 import { icon } from './icons.js';
 import { api, qs } from './api.js';
-import { emit } from './store.js';
-import { PAYMENT } from './labels.js';
+import { store, emit, navigateTo, isMultiShop, selectedShops } from './store.js';
+import { PAYMENT, POS_MODEL_PRESETS, POS_PROTOCOL_PRESETS } from './labels.js';
 import { badge, field, openModal, confirmDialog, toast, toastError, productSearchPicker } from './ui.js';
+
+function shopPickerField(selectedId, onChange) {
+  if (!isMultiShop()) return null;
+  const shops = selectedShops();
+  return field(
+    'Sklep docelowy',
+    h(
+      'select',
+      { class: 'select', onchange: (e) => onChange(e.target.value ? Number(e.target.value) : store.activeShopId) },
+      shops.map((s) => h('option', { value: String(s.id), selected: String(s.id) === String(selectedId) }, s.name))
+    ),
+    true
+  );
+}
+
+export function openAddHubModal() {
+  const actions = [
+    {
+      title: 'Nowe zamówienie',
+      hint: 'Do dostawcy lub z braków',
+      ic: 'clipboard',
+      tone: 'accent',
+      run: () => openOrderModal()
+    },
+    {
+      title: 'Przyjęcie dostawy (PZ)',
+      hint: 'Wprowadź towar na magazyn',
+      ic: 'inbox',
+      tone: 'ok',
+      run: () => openReceiptModal()
+    },
+    {
+      title: 'Nowa sprzedaż',
+      hint: 'Paragon z kasy',
+      ic: 'cart',
+      tone: 'accent',
+      run: () => openSaleModal()
+    },
+    {
+      title: 'Nowa faktura lub zwrot',
+      hint: 'FZ, FS albo FK',
+      ic: 'file',
+      tone: 'warn',
+      run: () => openInvoiceModal()
+    },
+    {
+      title: 'Nowy produkt',
+      hint: 'Dodaj towar do kartoteki',
+      ic: 'package',
+      tone: 'neutral',
+      run: () => openProductModal()
+    },
+    {
+      title: 'Dostawca lub przedstawiciel',
+      hint: 'Nowa hurtownia lub opiekun',
+      ic: 'users',
+      tone: 'neutral',
+      run: () => openSupplierOrRepModal()
+    },
+    {
+      title: 'Nowa kasa POS',
+      hint: 'Podłącz stanowisko kasowe',
+      ic: 'monitor',
+      tone: 'neutral',
+      run: () => openRegisterModal()
+    },
+    {
+      title: 'Importuj plik',
+      hint: 'CSV, JSON, EPP, JPK_MAG',
+      ic: 'upload',
+      tone: 'ok',
+      run: () => navigateTo('import')
+    }
+  ];
+
+  const { close } = openModal({
+    title: 'Dodaj',
+    body: h(
+      'div',
+      { class: 'hub-grid' },
+      actions.map((a) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'hub-tile',
+            onclick: () => {
+              close();
+              a.run();
+            }
+          },
+          h('span', { class: ['hub-icon', `tone-${a.tone}`] }, icon(a.ic, 20)),
+          h(
+            'span',
+            { class: 'hub-text' },
+            h('span', { class: 'hub-title' }, a.title),
+            h('span', { class: 'hub-hint' }, a.hint)
+          )
+        )
+      )
+    )
+  });
+}
+
+export function openReceiveConfirmModal({ title = 'Potwierdź przyjęcie dostawy (PZ)', docNumber = '', supplierName = '', expectedDate = '', items = [], onConfirm }) {
+  const rows = (items || []).map((it) => ({
+    product_id: it.product_id ?? it.id ?? null,
+    name: it.product_name || it.name || it.raw_name || `#${it.product_id || ''}`,
+    sku: it.sku || '',
+    unit: it.unit || 'szt',
+    ordered_qty: Number(it.qty) || 0,
+    qty: Number(it.qty) || 0,
+    unit_cost: Number(it.unit_cost ?? it.unit_price ?? it.unit_price_net ?? 0)
+  }));
+
+  const summaryEl = h('div', { class: 'summary-strip' });
+  const listEl = h('div', { class: 'line-items' });
+  const confirmBtn = h('button', { type: 'button', class: 'btn btn-primary', onclick: submit }, icon('check', 14), 'Potwierdź przyjęcie na magazyn');
+
+  function renderSummary() {
+    const activeRows = rows.filter((r) => toNum(r.qty) > 0);
+    const changed = rows.filter((r) => toNum(r.qty) !== r.ordered_qty).length;
+    const total = round2(activeRows.reduce((s, r) => s + toNum(r.qty) * toNum(r.unit_cost), 0));
+    summaryEl.replaceChildren(
+      h(
+        'div',
+        { class: 'chip-group' },
+        h('span', null, `${activeRows.length} z ${rows.length} pozycji`),
+        changed > 0 && badge(`Zmieniono ilość: ${changed}`, 'warn')
+      ),
+      h('strong', { class: 'num', style: { fontSize: '15px' } }, `Razem netto: ${fmt.money(total)}`)
+    );
+  }
+
+  function renderRows() {
+    if (!rows.length) {
+      listEl.replaceChildren(h('div', { class: 'empty-state', style: { padding: '16px' } }, 'Brak pozycji na dokumencie. Po potwierdzeniu przyjęcie zostanie zapisane z pozycjami dokumentu.'));
+    } else {
+      listEl.replaceChildren(
+        h(
+          'div',
+          { class: 'line-head-pz' },
+          h('span', null, 'Produkt'),
+          h('span', { class: 'col-right' }, 'Zamówiono'),
+          h('span', { class: 'col-right' }, 'Dostarczono'),
+          h('span', { class: 'col-right' }, 'Cena netto'),
+          h('span', { class: 'col-right' }, 'Wartość')
+        ),
+        ...rows.map((r) => {
+          const totalCell = h('div', { class: 'line-total' }, fmt.money(toNum(r.qty) * toNum(r.unit_cost)));
+          return h(
+            'div',
+            { class: 'line-row line-row-pz' },
+            h(
+              'div',
+              { style: { minWidth: '0' } },
+              h('div', { class: 'line-row-name' }, r.name),
+              r.sku && h('div', { class: 'line-row-sub' }, r.sku)
+            ),
+            h('span', { class: 'num line-row-sub col-right' }, `${fmt.num(r.ordered_qty)} ${r.unit}`),
+            h('input', {
+              type: 'number',
+              class: 'line-input',
+              min: '0',
+              step: '1',
+              value: String(r.qty),
+              'aria-label': `Dostarczona ilość ${r.name}`,
+              oninput: (e) => {
+                r.qty = Math.max(0, toNum(e.target.value));
+                totalCell.textContent = fmt.money(r.qty * toNum(r.unit_cost));
+                renderSummary();
+              }
+            }),
+            h('input', {
+              type: 'number',
+              class: 'line-input',
+              min: '0',
+              step: '0.01',
+              value: String(round2(r.unit_cost)),
+              'aria-label': `Cena zakupu ${r.name}`,
+              oninput: (e) => {
+                r.unit_cost = Math.max(0, toNum(e.target.value));
+                totalCell.textContent = fmt.money(toNum(r.qty) * r.unit_cost);
+                renderSummary();
+              }
+            }),
+            totalCell
+          );
+        })
+      );
+    }
+    renderSummary();
+  }
+
+  let busy = false;
+  async function submit() {
+    if (busy) return;
+    const valid = rows.filter((r) => r.product_id && toNum(r.qty) > 0);
+    if (rows.length > 0 && !valid.length) {
+      toast('Ustaw ilość większą od zera dla przynajmniej jednej pozycji', 'crit');
+      return;
+    }
+    busy = true;
+    confirmBtn.disabled = true;
+    try {
+      await onConfirm(
+        valid.map((r) => ({
+          product_id: Number(r.product_id),
+          qty: toNum(r.qty),
+          unit_cost: round2(toNum(r.unit_cost))
+        }))
+      );
+      close();
+    } catch (err) {
+      toastError(err);
+      busy = false;
+      confirmBtn.disabled = false;
+    }
+  }
+
+  renderRows();
+
+  const { close } = openModal({
+    title,
+    wide: true,
+    body: h(
+      'div',
+      { class: 'view', style: { gap: '14px' } },
+      h(
+        'div',
+        { class: 'summary-strip' },
+        h(
+          'div',
+          null,
+          h('strong', null, supplierName || 'Dostawca'),
+          h('div', { class: 'line-row-sub' }, [docNumber, expectedDate ? `Termin: ${fmt.date(expectedDate)}` : null].filter(Boolean).join(' · '))
+        ),
+        badge('Sprawdź dostarczone ilości', 'accent', 'inbox')
+      ),
+      listEl,
+      summaryEl
+    ),
+    footer: h(
+      'div',
+      { class: 'modal-foot-right' },
+      h('button', { type: 'button', class: 'btn', onclick: () => close() }, 'Anuluj'),
+      confirmBtn
+    )
+  });
+}
+
+export async function openConfirmOrderReceiveModal(order) {
+  let fullOrder = order;
+  if (!Array.isArray(order?.items) || !order.items.length) {
+    try {
+      const res = await api.get('/orders?order_type=supplier&status=sent');
+      const found = (res?.items || []).find((o) => o.id === order.id);
+      if (found) fullOrder = found;
+    } catch {}
+  }
+
+  openReceiveConfirmModal({
+    title: `Przyjęcie dostawy: ${fullOrder.order_number || ''}`,
+    docNumber: fullOrder.order_number || '',
+    supplierName: fullOrder.counterparty_name || fullOrder.supplier_name || 'Dostawca',
+    expectedDate: fullOrder.expected_date || '',
+    items: fullOrder.items || [],
+    onConfirm: async (receivedItems) => {
+      const payload = { status: 'received' };
+      if (receivedItems.length) payload.received_items = receivedItems;
+      await api.patch(`/orders/${fullOrder.id}/status`, payload);
+      emit('data-changed');
+      toast(`Przyjęto dostawę ${fullOrder.order_number || 'PZ'} na magazyn`, 'ok');
+    }
+  });
+}
+
+export function openConfirmInvoiceReceiveModal(invoice) {
+  const linkable = (invoice.items || []).filter((it) => it.product_id);
+  openReceiveConfirmModal({
+    title: `Przyjęcie towaru z faktury ${invoice.doc_number || ''}`,
+    docNumber: invoice.doc_number || '',
+    supplierName: invoice.counterparty || 'Dostawca',
+    expectedDate: invoice.issue_date || '',
+    items: linkable.length ? linkable : (invoice.items || []),
+    onConfirm: async (receivedItems) => {
+      const body = receivedItems.length ? { items: receivedItems } : {};
+      const out = await api.post(`/invoices/${invoice.id}/receive-pz`, body);
+      emit('data-changed');
+      toast(`Utworzono przyjęcie ${out?.receipt?.doc_number || 'PZ'}`, 'ok');
+    }
+  });
+}
 
 function showEmailDraftModal({ orderNumber, subject, body }) {
   const { close } = openModal({
@@ -47,6 +340,7 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
   } catch {}
 
   const state = {
+    shopId: refillMeta?.shop_id || store.activeShopId,
     orderType: fromRefill ? 'supplier' : orderType,
     supplierId: supplierId || suppliers[0]?.id || '',
     salesRepId: '',
@@ -240,6 +534,7 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
       );
       loadRefillBtn.hidden = state.orderType !== 'supplier';
     }
+    const shopFld = !fromRefill ? shopPickerField(state.shopId, (id) => { state.shopId = id; }) : null;
     if (state.orderType === 'supplier') {
       const sup = currentSupplier();
       const supSelect = h(
@@ -268,6 +563,7 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
         reps.map((r) => h('option', { value: String(r.id), selected: String(r.id) === String(state.salesRepId) }, `${r.full_name}${r.phone ? ` (${r.phone})` : ''}`))
       );
       headerFields.replaceChildren(
+        shopFld,
         field('Dostawca', supSelect),
         field('Przedstawiciel', repSelect),
         field('Data dostawy', h('input', { type: 'date', class: 'input', value: state.expectedDate, onchange: (e) => { state.expectedDate = e.target.value; } })),
@@ -275,6 +571,7 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
       );
     } else {
       headerFields.replaceChildren(
+        shopFld,
         field('Klient', h('input', { type: 'text', class: 'input', placeholder: 'Nazwa klienta lub firmy', value: state.counterpartyName, oninput: (e) => { state.counterpartyName = e.target.value; } })),
         field('Termin realizacji', h('input', { type: 'date', class: 'input', value: state.expectedDate, onchange: (e) => { state.expectedDate = e.target.value; } })),
         field('Uwagi', h('input', { type: 'text', class: 'input', placeholder: 'Opcjonalne uwagi', value: state.notes, oninput: (e) => { state.notes = e.target.value; } }), true)
@@ -298,6 +595,7 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
     try {
       if (fromRefill && state.supplierId) {
         const res = await api.post('/orders/from-refill', {
+          shop_id: state.shopId || undefined,
           supplier_id: Number(state.supplierId),
           status,
           items: validItems.map((i) => ({ product_id: i.product_id, qty: toNum(i.qty), unit_price: toNum(i.unit_price) }))
@@ -314,6 +612,7 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
         }
       } else {
         await api.post('/orders', {
+          shop_id: state.shopId || undefined,
           order_type: state.orderType,
           supplier_id: state.orderType === 'supplier' && state.supplierId ? Number(state.supplierId) : null,
           sales_rep_id: state.orderType === 'supplier' && state.salesRepId ? Number(state.salesRepId) : null,
@@ -347,7 +646,7 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
     : null;
 
   const { close } = openModal({
-    title: fromRefill ? `Zamówienie: ${refillMeta?.supplier_name || 'Dostawca'}` : 'Nowe zamówienie',
+    title: fromRefill ? `Szkic zamówienia: ${refillMeta?.supplier_name || 'Dostawca'}` : 'Nowe zamówienie',
     wide: true,
     body: h(
       'div',
@@ -374,6 +673,219 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
   });
 }
 
+export async function openProductSuppliersModal(product, suppliers = null) {
+  if (!suppliers) {
+    try {
+      const res = await api.get('/suppliers');
+      suppliers = res?.items || [];
+    } catch {
+      suppliers = [];
+    }
+  }
+
+  let current = product;
+  const listWrap = h('div', { class: 'view', style: { gap: '8px' } });
+  const addState = {
+    supplier_id: '',
+    sales_rep_id: '',
+    purchase_price: round2(product?.purchase_price || 0),
+    lead_time_days: 2,
+    is_primary: false
+  };
+
+  function linkedList() {
+    if (Array.isArray(current?.suppliers) && current.suppliers.length) return current.suppliers;
+    if (current?.supplier_id) {
+      return [
+        {
+          supplier_id: current.supplier_id,
+          supplier_name: current.supplier_name || 'Dostawca',
+          sales_rep_id: current.sales_rep_id || null,
+          sales_rep_name: current.sales_rep_name || null,
+          purchase_price: current.purchase_price ?? 0,
+          lead_time_days: 2,
+          is_primary: true
+        }
+      ];
+    }
+    return [];
+  }
+
+  function renderLinks() {
+    const items = linkedList();
+    if (!items.length) {
+      listWrap.replaceChildren(h('div', { class: 'empty-state', style: { padding: '16px' } }, 'Brak przypisanych dostawców'));
+      return;
+    }
+    listWrap.replaceChildren(
+      ...items.map((link) =>
+        h(
+          'div',
+          { class: 'sup-link-row' },
+          h(
+            'div',
+            { style: { minWidth: '0', flex: '1' } },
+            h(
+              'div',
+              { class: 'exp-title-row' },
+              h('strong', null, link.supplier_name || `Dostawca #${link.supplier_id}`),
+              link.is_primary && badge('Główny', 'accent')
+            ),
+            h(
+              'div',
+              { class: 'line-row-sub' },
+              [
+                link.sales_rep_name ? `Opiekun: ${link.sales_rep_name}` : null,
+                `Zakup: ${fmt.money(link.purchase_price)}`,
+                link.lead_time_days ? `Dostawa: ${link.lead_time_days} dni` : null
+              ].filter(Boolean).join(' · ')
+            )
+          ),
+          h(
+            'div',
+            { class: 'exp-right' },
+            !link.is_primary &&
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn btn-soft btn-sm',
+                  onclick: async () => {
+                    try {
+                      const res = await api.post(`/products/${current.id}/suppliers`, {
+                        supplier_id: link.supplier_id,
+                        sales_rep_id: link.sales_rep_id || null,
+                        purchase_price: link.purchase_price,
+                        lead_time_days: link.lead_time_days || 2,
+                        is_primary: true
+                      });
+                      if (res?.item) current = res.item;
+                      renderLinks();
+                      emit('data-changed');
+                      toast('Ustawiono głównego dostawcę', 'ok');
+                    } catch (err) {
+                      toastError(err);
+                    }
+                  }
+                },
+                'Ustaw główny'
+              ),
+            !link.is_primary &&
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn btn-ghost btn-icon',
+                  'aria-label': 'Usuń dostawcę',
+                  onclick: async () => {
+                    try {
+                      const res = await api.del(`/products/${current.id}/suppliers/${link.supplier_id}`);
+                      if (res?.item) current = res.item;
+                      renderLinks();
+                      emit('data-changed');
+                      toast('Usunięto powiązanie dostawcy');
+                    } catch (err) {
+                      toastError(err);
+                    }
+                  }
+                },
+                icon('trash', 14)
+              )
+          )
+        )
+      )
+    );
+  }
+
+  const supSelect = h(
+    'select',
+    {
+      class: 'select',
+      onchange: (e) => {
+        addState.supplier_id = e.target.value;
+        const sup = suppliers.find((s) => String(s.id) === String(addState.supplier_id));
+        if (sup?.lead_time_days != null) {
+          addState.lead_time_days = sup.lead_time_days;
+          leadInput.value = String(sup.lead_time_days);
+        }
+      }
+    },
+    h('option', { value: '' }, 'Wybierz dostawcę...'),
+    suppliers.map((s) => h('option', { value: String(s.id) }, s.name))
+  );
+  const priceInput = h('input', {
+    type: 'number',
+    class: 'input',
+    step: '0.01',
+    min: '0',
+    value: String(addState.purchase_price),
+    oninput: (e) => { addState.purchase_price = e.target.value; }
+  });
+  const leadInput = h('input', {
+    type: 'number',
+    class: 'input',
+    min: '0',
+    value: String(addState.lead_time_days),
+    oninput: (e) => { addState.lead_time_days = e.target.value; }
+  });
+
+  async function addLink() {
+    if (!addState.supplier_id) {
+      toast('Wybierz dostawcę', 'crit');
+      return;
+    }
+    try {
+      const res = await api.post(`/products/${current.id}/suppliers`, {
+        supplier_id: Number(addState.supplier_id),
+        purchase_price: round2(toNum(addState.purchase_price)),
+        lead_time_days: Math.max(0, Math.round(toNum(addState.lead_time_days))),
+        is_primary: addState.is_primary
+      });
+      if (res?.item) current = res.item;
+      supSelect.value = '';
+      addState.supplier_id = '';
+      renderLinks();
+      emit('data-changed');
+      toast('Dodano dostawcę produktu', 'ok');
+    } catch (err) {
+      toastError(err);
+    }
+  }
+
+  renderLinks();
+
+  const { close } = openModal({
+    title: `Dostawcy: ${product.name}`,
+    body: h(
+      'div',
+      { class: 'view', style: { gap: '14px' } },
+      listWrap,
+      h(
+        'div',
+        { class: 'sup-add-box' },
+        h('div', { class: 'field-label', style: { marginBottom: '8px' } }, 'Dodaj lub zaktualizuj dostawcę'),
+        h(
+          'div',
+          { class: 'form-grid-3' },
+          field('Dostawca', supSelect),
+          field('Cena zakupu netto (zł)', priceInput),
+          field('Czas dostawy (dni)', leadInput)
+        ),
+        h(
+          'div',
+          { style: { display: 'flex', justifyContent: 'flex-end', marginTop: '10px' } },
+          h('button', { type: 'button', class: 'btn btn-soft btn-sm', onclick: addLink }, icon('plus', 14), 'Przypisz dostawcę')
+        )
+      )
+    ),
+    footer: h(
+      'div',
+      { class: 'modal-foot-right' },
+      h('button', { type: 'button', class: 'btn btn-primary', onclick: () => close() }, 'Zamknij')
+    )
+  });
+}
+
 export async function openProductModal(product = null, { categories = [], suppliers = null } = {}) {
   if (!suppliers) {
     try {
@@ -386,6 +898,7 @@ export async function openProductModal(product = null, { categories = [], suppli
 
   const isEdit = Boolean(product?.id);
   const f = {
+    shop_id: product?.shop_id || store.activeShopId,
     name: product?.name || '',
     brand: product?.brand || '',
     manufacturer: product?.manufacturer || '',
@@ -407,9 +920,21 @@ export async function openProductModal(product = null, { categories = [], suppli
     sales_rep_id: product?.sales_rep_id ?? ''
   };
 
+  const extraSuppliers = Array.isArray(product?.suppliers)
+    ? product.suppliers
+        .filter((s) => !s.is_primary && String(s.supplier_id) !== String(f.supplier_id))
+        .map((s) => ({
+          supplier_id: Number(s.supplier_id),
+          supplier_name: s.supplier_name || suppliers.find((x) => x.id === s.supplier_id)?.name || '',
+          purchase_price: Number(s.purchase_price ?? f.purchase_price) || 0,
+          lead_time_days: Number(s.lead_time_days ?? 2) || 2
+        }))
+    : [];
+
   const catListId = 'cat-datalist-modal';
   const vatVal = Number(f.vat_rate) > 1 ? Number(f.vat_rate) / 100 : Number(f.vat_rate);
   const repSelect = h('select', { class: 'select', onchange: (e) => { f.sales_rep_id = e.target.value; } });
+  const extraSupWrap = h('div', { class: 'view', style: { gap: '8px' } });
 
   function fillReps() {
     const sup = suppliers.find((s) => String(s.id) === String(f.supplier_id));
@@ -421,31 +946,146 @@ export async function openProductModal(product = null, { categories = [], suppli
   }
   fillReps();
 
+  function renderExtraSuppliers() {
+    const addSupSelect = h(
+      'select',
+      { class: 'select', style: { minHeight: '34px', padding: '4px 10px' } },
+      h('option', { value: '' }, 'Dodaj kolejnego dostawcę...'),
+      suppliers
+        .filter((s) => String(s.id) !== String(f.supplier_id) && !extraSuppliers.some((e) => e.supplier_id === s.id))
+        .map((s) => h('option', { value: String(s.id) }, s.name))
+    );
+    const addPriceInput = h('input', {
+      type: 'number',
+      class: 'input',
+      style: { minHeight: '34px', padding: '4px 10px' },
+      step: '0.01',
+      min: '0',
+      placeholder: 'Cena zakupu',
+      value: String(round2(toNum(f.purchase_price)))
+    });
+    const addLeadInput = h('input', {
+      type: 'number',
+      class: 'input',
+      style: { minHeight: '34px', padding: '4px 10px' },
+      min: '0',
+      placeholder: 'Dni',
+      value: '2'
+    });
+
+    extraSupWrap.replaceChildren(
+      h('div', { class: 'field-label' }, 'Dodatkowi dostawcy (opcjonalnie)'),
+      extraSuppliers.length > 0 &&
+        h(
+          'div',
+          { class: 'view', style: { gap: '6px' } },
+          extraSuppliers.map((es, idx) =>
+            h(
+              'div',
+              { class: 'sup-link-row' },
+              h(
+                'div',
+                { style: { minWidth: '0', flex: '1' } },
+                h('strong', null, es.supplier_name || `Dostawca #${es.supplier_id}`),
+                h('div', { class: 'line-row-sub' }, `Zakup: ${fmt.money(es.purchase_price)} · Dostawa: ${es.lead_time_days} dni`)
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn btn-ghost btn-icon',
+                  'aria-label': 'Usuń dostawcę',
+                  onclick: () => {
+                    extraSuppliers.splice(idx, 1);
+                    renderExtraSuppliers();
+                  }
+                },
+                icon('x', 14)
+              )
+            )
+          )
+        ),
+      h(
+        'div',
+        { class: 'sup-inline-add' },
+        addSupSelect,
+        addPriceInput,
+        addLeadInput,
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-soft btn-sm',
+            onclick: () => {
+              const sid = Number(addSupSelect.value);
+              if (!sid) return;
+              const sup = suppliers.find((s) => s.id === sid);
+              extraSuppliers.push({
+                supplier_id: sid,
+                supplier_name: sup?.name || '',
+                purchase_price: round2(toNum(addPriceInput.value)),
+                lead_time_days: Math.max(0, Math.round(toNum(addLeadInput.value) || sup?.lead_time_days || 2))
+              });
+              renderExtraSuppliers();
+            }
+          },
+          icon('plus', 13),
+          'Dodaj'
+        )
+      )
+    );
+  }
+  renderExtraSuppliers();
+
   async function save() {
     if (!f.name.trim()) {
       toast('Podaj nazwę produktu', 'crit');
       return;
     }
+    const suppliersPayload = [];
+    if (f.supplier_id) {
+      const primarySup = suppliers.find((s) => String(s.id) === String(f.supplier_id));
+      suppliersPayload.push({
+        supplier_id: Number(f.supplier_id),
+        sales_rep_id: f.sales_rep_id ? Number(f.sales_rep_id) : null,
+        purchase_price: round2(toNum(f.purchase_price)),
+        lead_time_days: primarySup?.lead_time_days ?? 2,
+        is_primary: true
+      });
+    }
+    for (const es of extraSuppliers) {
+      if (String(es.supplier_id) === String(f.supplier_id)) continue;
+      suppliersPayload.push({
+        supplier_id: es.supplier_id,
+        purchase_price: round2(es.purchase_price),
+        lead_time_days: es.lead_time_days,
+        is_primary: false
+      });
+    }
+
+    const skuVal = f.sku.trim() || (!isEdit ? `SKU-${Date.now().toString().slice(-6)}` : undefined);
     const payload = {
+      shop_id: !isEdit ? f.shop_id || undefined : undefined,
       name: f.name.trim(),
-      brand: f.brand.trim() || null,
-      manufacturer: f.manufacturer.trim() || null,
-      variant_size: f.variant_size.trim() || null,
+      brand: f.brand.trim(),
+      manufacturer: f.manufacturer.trim(),
+      variant_size: f.variant_size.trim(),
       pack_size: Math.max(1, Math.round(toNum(f.pack_size) || 1)),
-      sku: f.sku.trim() || null,
+      sku: skuVal,
       ean: f.ean.trim() || null,
       plu: f.plu.trim() || null,
-      category: f.category.trim() || 'Inne',
-      subcategory: f.subcategory.trim() || null,
+      category: f.category.trim() || 'Bez kategorii',
+      subcategory: f.subcategory.trim(),
       unit: f.unit.trim() || 'szt',
       purchase_price: round2(toNum(f.purchase_price)),
       sell_price: round2(toNum(f.sell_price)),
-      vat_rate: Number(f.vat_rate),
+      vat_rate: Number(f.vat_rate) <= 1 ? Math.round(Number(f.vat_rate) * 100) : Number(f.vat_rate),
       stock_qty: round2(toNum(f.stock_qty)),
       min_stock: round2(toNum(f.min_stock)),
-      shelf_life_days: f.shelf_life_days === '' ? null : Math.max(0, Math.round(toNum(f.shelf_life_days))),
+      shelf_life_days: f.shelf_life_days === '' ? null : Math.max(1, Math.round(toNum(f.shelf_life_days))),
       supplier_id: f.supplier_id ? Number(f.supplier_id) : null,
-      sales_rep_id: f.sales_rep_id ? Number(f.sales_rep_id) : null
+      sales_rep_id: f.sales_rep_id ? Number(f.sales_rep_id) : null,
+      suppliers: suppliersPayload.length ? suppliersPayload : undefined
     };
     try {
       if (isEdit) await api.put(`/products/${product.id}`, payload);
@@ -478,54 +1118,61 @@ export async function openProductModal(product = null, { categories = [], suppli
 
   const form = h(
     'div',
-    { class: 'form-grid' },
-    h('datalist', { id: catListId }, categories.map((c) => h('option', { value: c }))),
-    field('Nazwa produktu', h('input', { type: 'text', class: 'input', value: f.name, oninput: (e) => { f.name = e.target.value; } }), true),
-    field('Marka', h('input', { type: 'text', class: 'input', value: f.brand, oninput: (e) => { f.brand = e.target.value; } })),
-    field('Producent', h('input', { type: 'text', class: 'input', value: f.manufacturer, oninput: (e) => { f.manufacturer = e.target.value; } })),
-    field('Wielkość / wariant', h('input', { type: 'text', class: 'input', placeholder: 'np. 1L, 250g', value: f.variant_size, oninput: (e) => { f.variant_size = e.target.value; } })),
-    field('Opakowanie zbiorcze', h('input', { type: 'number', class: 'input', min: '1', value: String(f.pack_size), oninput: (e) => { f.pack_size = e.target.value; } })),
-    field('SKU', h('input', { type: 'text', class: 'input', value: f.sku, oninput: (e) => { f.sku = e.target.value; } })),
-    field('EAN', h('input', { type: 'text', class: 'input', value: f.ean, oninput: (e) => { f.ean = e.target.value; } })),
-    field('Kategoria', h('input', { type: 'text', class: 'input', list: catListId, value: f.category, oninput: (e) => { f.category = e.target.value; } })),
-    field('Podkategoria', h('input', { type: 'text', class: 'input', value: f.subcategory, oninput: (e) => { f.subcategory = e.target.value; } })),
-    field('Cena zakupu netto (zł)', h('input', { type: 'number', class: 'input', step: '0.01', value: String(f.purchase_price), oninput: (e) => { f.purchase_price = e.target.value; } })),
-    field('Cena sprzedaży brutto (zł)', h('input', { type: 'number', class: 'input', step: '0.01', value: String(f.sell_price), oninput: (e) => { f.sell_price = e.target.value; } })),
-    field(
-      'Stawka VAT',
-      h(
-        'select',
-        { class: 'select', onchange: (e) => { f.vat_rate = Number(e.target.value); } },
-        [
-          { v: 0.05, l: '5%' },
-          { v: 0.08, l: '8%' },
-          { v: 0.23, l: '23%' },
-          { v: 0, l: '0%' }
-        ].map((o) => h('option', { value: String(o.v), selected: Math.abs(vatVal - o.v) < 0.01 }, o.l))
-      )
+    { class: 'view', style: { gap: '14px' } },
+    h(
+      'div',
+      { class: 'form-grid' },
+      h('datalist', { id: catListId }, categories.map((c) => h('option', { value: c }))),
+      !isEdit && shopPickerField(f.shop_id, (id) => { f.shop_id = id; }),
+      field('Nazwa produktu', h('input', { type: 'text', class: 'input', value: f.name, oninput: (e) => { f.name = e.target.value; } }), true),
+      field('Marka', h('input', { type: 'text', class: 'input', value: f.brand, oninput: (e) => { f.brand = e.target.value; } })),
+      field('Producent', h('input', { type: 'text', class: 'input', value: f.manufacturer, oninput: (e) => { f.manufacturer = e.target.value; } })),
+      field('Wielkość / wariant', h('input', { type: 'text', class: 'input', placeholder: 'np. 1L, 250g', value: f.variant_size, oninput: (e) => { f.variant_size = e.target.value; } })),
+      field('Opakowanie zbiorcze', h('input', { type: 'number', class: 'input', min: '1', value: String(f.pack_size), oninput: (e) => { f.pack_size = e.target.value; } })),
+      field('SKU', h('input', { type: 'text', class: 'input', value: f.sku, oninput: (e) => { f.sku = e.target.value; } })),
+      field('EAN', h('input', { type: 'text', class: 'input', value: f.ean, oninput: (e) => { f.ean = e.target.value; } })),
+      field('Kategoria', h('input', { type: 'text', class: 'input', list: catListId, value: f.category, oninput: (e) => { f.category = e.target.value; } })),
+      field('Podkategoria', h('input', { type: 'text', class: 'input', value: f.subcategory, oninput: (e) => { f.subcategory = e.target.value; } })),
+      field('Cena zakupu netto (zł)', h('input', { type: 'number', class: 'input', step: '0.01', value: String(f.purchase_price), oninput: (e) => { f.purchase_price = e.target.value; } })),
+      field('Cena sprzedaży brutto (zł)', h('input', { type: 'number', class: 'input', step: '0.01', value: String(f.sell_price), oninput: (e) => { f.sell_price = e.target.value; } })),
+      field(
+        'Stawka VAT',
+        h(
+          'select',
+          { class: 'select', onchange: (e) => { f.vat_rate = Number(e.target.value); } },
+          [
+            { v: 0.05, l: '5%' },
+            { v: 0.08, l: '8%' },
+            { v: 0.23, l: '23%' },
+            { v: 0, l: '0%' }
+          ].map((o) => h('option', { value: String(o.v), selected: Math.abs(vatVal - o.v) < 0.01 }, o.l))
+        )
+      ),
+      field('Jednostka', h('input', { type: 'text', class: 'input', value: f.unit, oninput: (e) => { f.unit = e.target.value; } })),
+      field('Stan obecny', h('input', { type: 'number', class: 'input', step: '0.1', value: String(f.stock_qty), oninput: (e) => { f.stock_qty = e.target.value; } })),
+      field('Stan minimalny', h('input', { type: 'number', class: 'input', step: '0.1', value: String(f.min_stock), oninput: (e) => { f.min_stock = e.target.value; } })),
+      field(
+        'Główny dostawca',
+        h(
+          'select',
+          {
+            class: 'select',
+            onchange: (e) => {
+              f.supplier_id = e.target.value;
+              f.sales_rep_id = '';
+              fillReps();
+              renderExtraSuppliers();
+            }
+          },
+          h('option', { value: '' }, 'Brak'),
+          suppliers.map((s) => h('option', { value: String(s.id), selected: String(s.id) === String(f.supplier_id) }, s.name))
+        )
+      ),
+      field('Przedstawiciel', repSelect),
+      field('PLU', h('input', { type: 'text', class: 'input', value: f.plu, oninput: (e) => { f.plu = e.target.value; } })),
+      field('Termin przydatności (dni)', h('input', { type: 'number', class: 'input', min: '0', value: String(f.shelf_life_days), oninput: (e) => { f.shelf_life_days = e.target.value; } }))
     ),
-    field('Jednostka', h('input', { type: 'text', class: 'input', value: f.unit, oninput: (e) => { f.unit = e.target.value; } })),
-    field('Stan obecny', h('input', { type: 'number', class: 'input', step: '0.1', value: String(f.stock_qty), oninput: (e) => { f.stock_qty = e.target.value; } })),
-    field('Stan minimalny', h('input', { type: 'number', class: 'input', step: '0.1', value: String(f.min_stock), oninput: (e) => { f.min_stock = e.target.value; } })),
-    field(
-      'Dostawca',
-      h(
-        'select',
-        {
-          class: 'select',
-          onchange: (e) => {
-            f.supplier_id = e.target.value;
-            f.sales_rep_id = '';
-            fillReps();
-          }
-        },
-        h('option', { value: '' }, 'Brak'),
-        suppliers.map((s) => h('option', { value: String(s.id), selected: String(s.id) === String(f.supplier_id) }, s.name))
-      )
-    ),
-    field('Przedstawiciel', repSelect),
-    field('PLU', h('input', { type: 'text', class: 'input', value: f.plu, oninput: (e) => { f.plu = e.target.value; } })),
-    field('Termin przydatności (dni)', h('input', { type: 'number', class: 'input', min: '0', value: String(f.shelf_life_days), oninput: (e) => { f.shelf_life_days = e.target.value; } }))
+    extraSupWrap
   );
 
   const { close } = openModal({
@@ -557,6 +1204,7 @@ export function openAutoCategorizeModal() {
       const count = Number(res?.categorized_count) || 0;
       const unchanged = Number(res?.unchanged_count) || 0;
       const methods = res?.method_counts || {};
+      const verifiedLlm = Number(res?.verified_llm_count ?? methods.llm_verified ?? 0);
       const breakdown = res?.breakdown || [];
       const samples = res?.samples || [];
       applyBtn.disabled = count === 0;
@@ -564,13 +1212,14 @@ export function openAutoCategorizeModal() {
         h(
           'div',
           { class: 'summary-strip' },
-          h('span', null, `Do przypisania: `, h('strong', { class: 'num' }, fmt.num(count)), ` · Bez zmian: `, h('strong', { class: 'num' }, fmt.num(unchanged))),
+          h('span', null, 'Do przypisania: ', h('strong', { class: 'num' }, fmt.num(count)), ' · Bez zmian: ', h('strong', { class: 'num' }, fmt.num(unchanged))),
           h(
             'div',
             { class: 'chip-group' },
             methods.rules ? badge(`Reguły: ${methods.rules}`, 'accent') : null,
-            methods.taxonomy ? badge(`Taksonomia: ${methods.taxonomy}`, 'ok') : null,
-            methods.similarity ? badge(`Podobieństwo: ${methods.similarity}`, 'neutral') : null
+            methods.taxonomy ? badge(`Słownik: ${methods.taxonomy}`, 'ok') : null,
+            methods.similarity ? badge(`Podobieństwo: ${methods.similarity}`, 'neutral') : null,
+            verifiedLlm > 0 ? badge(`Zweryfikowane: ${verifiedLlm}`, 'accent') : null
           )
         ),
         breakdown.length > 0 && h('div', { class: 'chip-group' }, breakdown.slice(0, 12).map((b) => badge(`${b.category}: ${b.count}`, 'neutral'))),
@@ -701,6 +1350,7 @@ export async function openSaleModal({ registers = null } = {}) {
     }
   }
   const state = {
+    shopId: store.activeShopId,
     registerId: registers[0]?.id || '',
     cashierName: 'Kasjer 1',
     paymentMethod: 'card',
@@ -798,6 +1448,7 @@ export async function openSaleModal({ registers = null } = {}) {
     }
     try {
       await api.post('/sales', {
+        shop_id: state.shopId || undefined,
         payment_method: state.paymentMethod,
         register_id: state.registerId ? Number(state.registerId) : null,
         cashier_name: state.cashierName.trim() || undefined,
@@ -823,6 +1474,7 @@ export async function openSaleModal({ registers = null } = {}) {
       h(
         'div',
         { class: 'form-grid' },
+        shopPickerField(state.shopId, (id) => { state.shopId = id; }),
         field(
           'Kasa POS',
           h(
@@ -858,6 +1510,7 @@ export async function openReceiptModal({ suppliers = null } = {}) {
     }
   }
   const state = {
+    shopId: store.activeShopId,
     supplierId: suppliers[0]?.id || '',
     docNumber: '',
     notes: '',
@@ -937,6 +1590,7 @@ export async function openReceiptModal({ suppliers = null } = {}) {
     }
     try {
       await api.post('/receipts', {
+        shop_id: state.shopId || undefined,
         supplier_id: state.supplierId ? Number(state.supplierId) : null,
         doc_number: state.docNumber.trim() || undefined,
         notes: state.notes.trim() || undefined,
@@ -953,7 +1607,7 @@ export async function openReceiptModal({ suppliers = null } = {}) {
   renderLines();
 
   const { close } = openModal({
-    title: 'Ręczne przyjęcie PZ',
+    title: 'Przyjęcie dostawy (PZ)',
     wide: true,
     body: h(
       'div',
@@ -961,6 +1615,7 @@ export async function openReceiptModal({ suppliers = null } = {}) {
       h(
         'div',
         { class: 'form-grid' },
+        shopPickerField(state.shopId, (id) => { state.shopId = id; }),
         field(
           'Dostawca',
           h(
@@ -988,6 +1643,7 @@ export async function openReceiptModal({ suppliers = null } = {}) {
 
 export function openSupplierModal() {
   const f = {
+    shop_id: store.activeShopId,
     name: '',
     nip: '',
     email: '',
@@ -1007,16 +1663,17 @@ export function openSupplierModal() {
     }
     try {
       await api.post('/suppliers', {
+        shop_id: f.shop_id || undefined,
         name: f.name.trim(),
-        nip: f.nip.trim() || null,
-        email: f.email.trim() || null,
-        phone: f.phone.trim() || null,
+        nip: f.nip.trim(),
+        email: f.email.trim(),
+        phone: f.phone.trim(),
         lead_time_days: Math.max(0, Math.round(toNum(f.lead_time_days))),
-        delivery_days: f.delivery_days.trim() || null,
-        cutoff_hour: f.cutoff_hour.trim() || null,
+        delivery_days: f.delivery_days.trim(),
+        cutoff_hour: f.cutoff_hour.trim(),
         min_order_pln: round2(toNum(f.min_order_pln)),
         payment_terms_days: Math.max(0, Math.round(toNum(f.payment_terms_days))),
-        notes: f.notes.trim() || null
+        notes: f.notes.trim()
       });
       close();
       emit('data-changed');
@@ -1031,6 +1688,7 @@ export function openSupplierModal() {
     body: h(
       'div',
       { class: 'form-grid' },
+      shopPickerField(f.shop_id, (id) => { f.shop_id = id; }),
       field('Nazwa dostawcy', h('input', { type: 'text', class: 'input', oninput: (e) => { f.name = e.target.value; } }), true),
       field('NIP', h('input', { type: 'text', class: 'input', oninput: (e) => { f.nip = e.target.value; } })),
       field('Telefon', h('input', { type: 'text', class: 'input', oninput: (e) => { f.phone = e.target.value; } })),
@@ -1079,11 +1737,11 @@ export async function openSalesRepModal({ suppliers = null, defaultSupplierId = 
       await api.post('/sales-reps', {
         supplier_id: Number(f.supplier_id),
         full_name: f.full_name.trim(),
-        brand_scope: f.brand_scope.trim() || null,
-        phone: f.phone.trim() || null,
-        email: f.email.trim() || null,
-        visit_day: f.visit_day.trim() || null,
-        notes: f.notes.trim() || null
+        brand_scope: f.brand_scope.trim(),
+        phone: f.phone.trim(),
+        email: f.email.trim(),
+        visit_day: f.visit_day.trim(),
+        notes: f.notes.trim()
       });
       close();
       emit('data-changed');
@@ -1123,20 +1781,205 @@ export async function openSalesRepModal({ suppliers = null, defaultSupplierId = 
   });
 }
 
+export async function openSupplierOrRepModal() {
+  let suppliers = [];
+  try {
+    const res = await api.get('/suppliers');
+    suppliers = res?.items || [];
+  } catch {}
+
+  let mode = 'supplier';
+  const sup = {
+    shop_id: store.activeShopId,
+    name: '',
+    nip: '',
+    email: '',
+    phone: '',
+    lead_time_days: 2,
+    delivery_days: 'Wt, Pt',
+    cutoff_hour: '14:00',
+    min_order_pln: 500,
+    payment_terms_days: 14,
+    notes: ''
+  };
+  const rep = {
+    supplier_id: suppliers[0]?.id || '',
+    full_name: '',
+    brand_scope: '',
+    phone: '',
+    email: '',
+    visit_day: 'Wtorek',
+    notes: ''
+  };
+
+  const tabsWrap = h('div', { class: 'chip-group' });
+  const formSlot = h('div');
+  const saveBtn = h('button', { type: 'button', class: 'btn btn-primary', onclick: save }, 'Dodaj dostawcę');
+
+  function paint() {
+    tabsWrap.replaceChildren(
+      h('button', { type: 'button', class: 'chip', 'aria-pressed': String(mode === 'supplier'), onclick: () => { mode = 'supplier'; paint(); } }, icon('truck', 14), 'Nowy dostawca'),
+      h('button', { type: 'button', class: 'chip', 'aria-pressed': String(mode === 'rep'), onclick: () => { mode = 'rep'; paint(); } }, icon('users', 14), 'Nowy przedstawiciel')
+    );
+    saveBtn.textContent = mode === 'supplier' ? 'Dodaj dostawcę' : 'Dodaj przedstawiciela';
+
+    if (mode === 'supplier') {
+      formSlot.replaceChildren(
+        h(
+          'div',
+          { class: 'form-grid' },
+          shopPickerField(sup.shop_id, (id) => { sup.shop_id = id; }),
+          field('Nazwa dostawcy', h('input', { type: 'text', class: 'input', value: sup.name, oninput: (e) => { sup.name = e.target.value; } }), true),
+          field('NIP', h('input', { type: 'text', class: 'input', value: sup.nip, oninput: (e) => { sup.nip = e.target.value; } })),
+          field('Telefon', h('input', { type: 'text', class: 'input', value: sup.phone, oninput: (e) => { sup.phone = e.target.value; } })),
+          field('E-mail', h('input', { type: 'email', class: 'input', value: sup.email, oninput: (e) => { sup.email = e.target.value; } })),
+          field('Dni dostaw', h('input', { type: 'text', class: 'input', value: sup.delivery_days, oninput: (e) => { sup.delivery_days = e.target.value; } })),
+          field('Godzina graniczna', h('input', { type: 'text', class: 'input', value: sup.cutoff_hour, oninput: (e) => { sup.cutoff_hour = e.target.value; } })),
+          field('Czas dostawy (dni)', h('input', { type: 'number', class: 'input', value: String(sup.lead_time_days), oninput: (e) => { sup.lead_time_days = e.target.value; } })),
+          field('Minimum logistyczne (zł)', h('input', { type: 'number', class: 'input', value: String(sup.min_order_pln), oninput: (e) => { sup.min_order_pln = e.target.value; } })),
+          field('Termin płatności (dni)', h('input', { type: 'number', class: 'input', value: String(sup.payment_terms_days), oninput: (e) => { sup.payment_terms_days = e.target.value; } })),
+          field('Uwagi', h('input', { type: 'text', class: 'input', value: sup.notes, oninput: (e) => { sup.notes = e.target.value; } }), true)
+        )
+      );
+    } else {
+      formSlot.replaceChildren(
+        h(
+          'div',
+          { class: 'form-grid' },
+          field(
+            'Dostawca',
+            h(
+              'select',
+              { class: 'select', onchange: (e) => { rep.supplier_id = e.target.value; } },
+              suppliers.map((s) => h('option', { value: String(s.id), selected: String(s.id) === String(rep.supplier_id) }, s.name))
+            ),
+            true
+          ),
+          field('Imię i nazwisko', h('input', { type: 'text', class: 'input', value: rep.full_name, oninput: (e) => { rep.full_name = e.target.value; } })),
+          field('Marki / asortyment', h('input', { type: 'text', class: 'input', placeholder: 'np. Mlekpol, Łaciate', value: rep.brand_scope, oninput: (e) => { rep.brand_scope = e.target.value; } })),
+          field('Telefon', h('input', { type: 'text', class: 'input', value: rep.phone, oninput: (e) => { rep.phone = e.target.value; } })),
+          field('E-mail', h('input', { type: 'email', class: 'input', value: rep.email, oninput: (e) => { rep.email = e.target.value; } })),
+          field('Dzień wizyt', h('input', { type: 'text', class: 'input', value: rep.visit_day, oninput: (e) => { rep.visit_day = e.target.value; } })),
+          field('Uwagi', h('input', { type: 'text', class: 'input', value: rep.notes, oninput: (e) => { rep.notes = e.target.value; } }))
+        )
+      );
+    }
+  }
+
+  async function save() {
+    try {
+      if (mode === 'supplier') {
+        if (!sup.name.trim()) {
+          toast('Podaj nazwę dostawcy', 'crit');
+          return;
+        }
+        await api.post('/suppliers', {
+          shop_id: sup.shop_id || undefined,
+          name: sup.name.trim(),
+          nip: sup.nip.trim(),
+          email: sup.email.trim(),
+          phone: sup.phone.trim(),
+          lead_time_days: Math.max(0, Math.round(toNum(sup.lead_time_days))),
+          delivery_days: sup.delivery_days.trim(),
+          cutoff_hour: sup.cutoff_hour.trim(),
+          min_order_pln: round2(toNum(sup.min_order_pln)),
+          payment_terms_days: Math.max(0, Math.round(toNum(sup.payment_terms_days))),
+          notes: sup.notes.trim()
+        });
+        toast('Dodano dostawcę', 'ok');
+      } else {
+        if (!rep.full_name.trim() || !rep.supplier_id) {
+          toast('Wybierz dostawcę i wpisz imię oraz nazwisko', 'crit');
+          return;
+        }
+        await api.post('/sales-reps', {
+          supplier_id: Number(rep.supplier_id),
+          full_name: rep.full_name.trim(),
+          brand_scope: rep.brand_scope.trim(),
+          phone: rep.phone.trim(),
+          email: rep.email.trim(),
+          visit_day: rep.visit_day.trim(),
+          notes: rep.notes.trim()
+        });
+        toast('Dodano przedstawiciela', 'ok');
+      }
+      close();
+      emit('data-changed');
+    } catch (err) {
+      toastError(err);
+    }
+  }
+
+  paint();
+
+  const { close } = openModal({
+    title: 'Dostawca lub przedstawiciel',
+    body: h('div', { class: 'view', style: { gap: '14px' } }, tabsWrap, formSlot),
+    footer: h(
+      'div',
+      { class: 'modal-foot-right' },
+      h('button', { type: 'button', class: 'btn', onclick: () => close() }, 'Anuluj'),
+      saveBtn
+    )
+  });
+}
+
 export function openRegisterModal() {
-  const f = { code: '', name: '', model: 'Posnet Thermal XL', protocol: 'PC-POS CSV' };
+  const f = {
+    shop_id: store.activeShopId,
+    code: '',
+    name: '',
+    modelPreset: POS_MODEL_PRESETS[0],
+    customModel: '',
+    protocolPreset: POS_PROTOCOL_PRESETS[0],
+    customProtocol: ''
+  };
+
+  const customModelWrap = h('div', { hidden: true });
+  const customProtocolWrap = h('div', { hidden: true });
+
+  customModelWrap.append(
+    field(
+      'Własna nazwa modelu',
+      h('input', {
+        type: 'text',
+        class: 'input',
+        placeholder: 'np. Datecs WP-50, Farex Pro',
+        oninput: (e) => { f.customModel = e.target.value; }
+      })
+    )
+  );
+
+  customProtocolWrap.append(
+    field(
+      'Własny protokół lub format',
+      h('input', {
+        type: 'text',
+        class: 'input',
+        placeholder: 'np. SFTP XML, JSON webhook',
+        oninput: (e) => { f.customProtocol = e.target.value; }
+      })
+    )
+  );
 
   async function save() {
     if (!f.code.trim() || !f.name.trim()) {
       toast('Podaj kod i nazwę kasy', 'crit');
       return;
     }
+    const model = f.modelPreset === '__custom__' ? f.customModel.trim() : f.modelPreset;
+    const protocol = f.protocolPreset === '__custom__' ? f.customProtocol.trim() : f.protocolPreset;
+    if (!model || !protocol) {
+      toast('Uzupełnij model i sposób połączenia kasy', 'crit');
+      return;
+    }
     try {
       await api.post('/pos/registers', {
+        shop_id: f.shop_id || undefined,
         code: f.code.trim(),
         name: f.name.trim(),
-        model: f.model.trim() || 'POS',
-        protocol: f.protocol.trim() || 'CSV'
+        model,
+        protocol
       });
       close();
       emit('data-changed');
@@ -1152,10 +1995,41 @@ export function openRegisterModal() {
     body: h(
       'div',
       { class: 'view', style: { gap: '12px' } },
+      shopPickerField(f.shop_id, (id) => { f.shop_id = id; }),
       field('Kod kasy', h('input', { type: 'text', class: 'input', placeholder: 'np. KASA-03', oninput: (e) => { f.code = e.target.value; } })),
-      field('Nazwa', h('input', { type: 'text', class: 'input', placeholder: 'np. Kasa 3 (Stoisko)', oninput: (e) => { f.name = e.target.value; } })),
-      field('Model', h('input', { type: 'text', class: 'input', value: f.model, oninput: (e) => { f.model = e.target.value; } })),
-      field('Protokół / integracja', h('input', { type: 'text', class: 'input', value: f.protocol, oninput: (e) => { f.protocol = e.target.value; } }))
+      field('Nazwa stanowiska', h('input', { type: 'text', class: 'input', placeholder: 'np. Kasa 3 (Stoisko)', oninput: (e) => { f.name = e.target.value; } })),
+      field(
+        'Model kasy lub systemu POS',
+        h(
+          'select',
+          {
+            class: 'select',
+            onchange: (e) => {
+              f.modelPreset = e.target.value;
+              customModelWrap.hidden = f.modelPreset !== '__custom__';
+            }
+          },
+          POS_MODEL_PRESETS.map((m) => h('option', { value: m }, m)),
+          h('option', { value: '__custom__' }, 'Inny model...')
+        )
+      ),
+      customModelWrap,
+      field(
+        'Protokół lub format eksportu',
+        h(
+          'select',
+          {
+            class: 'select',
+            onchange: (e) => {
+              f.protocolPreset = e.target.value;
+              customProtocolWrap.hidden = f.protocolPreset !== '__custom__';
+            }
+          },
+          POS_PROTOCOL_PRESETS.map((p) => h('option', { value: p }, p)),
+          h('option', { value: '__custom__' }, 'Inny...')
+        )
+      ),
+      customProtocolWrap
     ),
     footer: h(
       'div',
@@ -1177,6 +2051,7 @@ export async function openInvoiceModal({ suppliers = null, defaultType = 'purcha
   }
   const today = isoDate();
   const state = {
+    shopId: store.activeShopId,
     doc_type: defaultType,
     supplier_id: '',
     counterparty: '',
@@ -1320,27 +2195,28 @@ export async function openInvoiceModal({ suppliers = null, defaultType = 'purcha
     }
     try {
       await api.post('/invoices', {
+        shop_id: state.shopId || undefined,
         doc_type: state.doc_type,
         counterparty: state.counterparty.trim(),
-        counterparty_nip: state.counterparty_nip.trim() || null,
-        ksef_number: state.ksef_number.trim() || null,
+        counterparty_nip: state.counterparty_nip.trim(),
+        ksef_number: state.ksef_number.trim(),
         supplier_id: state.supplier_id ? Number(state.supplier_id) : null,
         issue_date: state.issue_date || undefined,
         sale_date: state.sale_date || undefined,
         due_date: state.due_date || undefined,
         payment_method: state.payment_method,
-        bank_account: state.bank_account.trim() || null,
+        bank_account: state.bank_account.trim(),
         status: state.status,
-        notes: state.notes.trim() || null,
+        notes: state.notes.trim(),
         auto_create_receipt: state.doc_type === 'purchase' && state.auto_create_receipt,
         items: valid.map((i) => ({
           product_id: i.product_id || null,
           raw_name: i.raw_name.trim(),
-          ean: i.ean || null,
+          ean: i.ean || '',
           qty: toNum(i.qty),
           unit: i.unit || 'szt',
           unit_price_net: round2(toNum(i.unit_price_net)),
-          vat_rate: Number(i.vat_rate)
+          vat_rate: Number(i.vat_rate) <= 1 ? Math.round(Number(i.vat_rate) * 100) : Number(i.vat_rate)
         }))
       });
       close();
@@ -1355,7 +2231,7 @@ export async function openInvoiceModal({ suppliers = null, defaultType = 'purcha
   renderLines();
 
   const { close } = openModal({
-    title: 'Nowa faktura / zwrot',
+    title: 'Nowa faktura lub zwrot',
     wide: true,
     body: h(
       'div',
@@ -1363,6 +2239,7 @@ export async function openInvoiceModal({ suppliers = null, defaultType = 'purcha
       h(
         'div',
         { class: 'form-grid' },
+        shopPickerField(state.shopId, (id) => { state.shopId = id; }),
         field(
           'Typ dokumentu',
           h(

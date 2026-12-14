@@ -5,6 +5,8 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from .textutil import fold
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS shops (
     id INTEGER PRIMARY KEY,
@@ -81,6 +83,19 @@ CREATE INDEX IF NOT EXISTS ix_products_shop_brand ON products(shop_id, active, b
 CREATE INDEX IF NOT EXISTS ix_products_shop_ean ON products(shop_id, ean);
 CREATE INDEX IF NOT EXISTS ix_products_shop_plu ON products(shop_id, plu);
 
+CREATE TABLE IF NOT EXISTS product_suppliers (
+    id INTEGER PRIMARY KEY,
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+    sales_rep_id INTEGER REFERENCES sales_reps(id) ON DELETE SET NULL,
+    purchase_price REAL NOT NULL DEFAULT 0 CHECK (purchase_price >= 0),
+    lead_time_days INTEGER NOT NULL DEFAULT 3 CHECK (lead_time_days >= 0),
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (product_id, supplier_id)
+);
+CREATE INDEX IF NOT EXISTS ix_product_suppliers_product ON product_suppliers(product_id);
+CREATE INDEX IF NOT EXISTS ix_product_suppliers_supplier ON product_suppliers(supplier_id);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS products_fts USING fts5(
     name,
     brand,
@@ -117,6 +132,7 @@ CREATE TABLE IF NOT EXISTS orders (
     shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
     order_number TEXT NOT NULL,
     order_type TEXT NOT NULL CHECK (order_type IN ('supplier', 'customer')),
+    origin TEXT NOT NULL DEFAULT 'manual' CHECK (origin IN ('refill', 'manual', 'customer', 'import')),
     counterparty_name TEXT NOT NULL DEFAULT '',
     supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
     sales_rep_id INTEGER REFERENCES sales_reps(id) ON DELETE SET NULL,
@@ -355,6 +371,7 @@ def ptu_to_vat(ptu: str | None) -> float | None:
 def connect(path: Path | str) -> sqlite3.Connection:
     conn = sqlite3.connect(str(path), isolation_level=None, check_same_thread=False, timeout=10)
     conn.row_factory = sqlite3.Row
+    conn.create_function("fold_txt", 1, fold)
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA busy_timeout = 5000")
     conn.execute("PRAGMA synchronous = NORMAL")
@@ -371,6 +388,16 @@ def init_schema(conn: sqlite3.Connection) -> None:
     conn.execute("PRAGMA cache_size = -64000")
     conn.execute("PRAGMA busy_timeout = 5000")
     conn.executescript(SCHEMA)
+    order_cols = {r["name"] for r in conn.execute("PRAGMA table_info(orders)").fetchall()}
+    if "origin" not in order_cols:
+        conn.execute("ALTER TABLE orders ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual'")
+    conn.execute(
+        "INSERT OR IGNORE INTO product_suppliers (product_id, supplier_id, sales_rep_id, purchase_price, lead_time_days, is_primary) "
+        "SELECT p.id, p.supplier_id, p.sales_rep_id, p.purchase_price, COALESCE(s.lead_time_days, 3), 1 "
+        "FROM products p LEFT JOIN suppliers s ON s.id = p.supplier_id "
+        "WHERE p.supplier_id IS NOT NULL "
+        "AND NOT EXISTS (SELECT 1 FROM product_suppliers ps WHERE ps.product_id = p.id)"
+    )
 
 
 @contextmanager
@@ -422,6 +449,22 @@ def get_shop(conn: sqlite3.Connection, shop_id: int) -> sqlite3.Row:
     return row
 
 
+def normalize_shop_ids(shop_ids: int | list[int] | tuple[int, ...]) -> list[int]:
+    if isinstance(shop_ids, int):
+        return [shop_ids]
+    seen: list[int] = []
+    for sid in shop_ids:
+        ival = int(sid)
+        if ival not in seen:
+            seen.append(ival)
+    return seen
+
+
+def in_clause(ids: list[int]) -> tuple[str, list[int]]:
+    clean = normalize_shop_ids(ids)
+    return ",".join("?" for _ in clean), clean
+
+
 def active_shop_id(conn: sqlite3.Connection) -> int:
     value = get_state(conn, "active_shop_id")
     if value is not None:
@@ -435,9 +478,56 @@ def active_shop_id(conn: sqlite3.Connection) -> int:
     return row["id"]
 
 
+def selected_shop_ids(conn: sqlite3.Connection) -> list[int]:
+    raw = get_state(conn, "selected_shop_ids")
+    if raw:
+        try:
+            parsed = json.loads(raw)
+        except (ValueError, TypeError):
+            parsed = None
+        if isinstance(parsed, list) and parsed:
+            candidates = normalize_shop_ids(parsed)
+            if candidates:
+                ph, params = in_clause(candidates)
+                existing = {
+                    int(r["id"])
+                    for r in conn.execute(f"SELECT id FROM shops WHERE id IN ({ph})", params).fetchall()
+                }
+                valid = [sid for sid in candidates if sid in existing]
+                if valid:
+                    return valid
+    return [active_shop_id(conn)]
+
+
+def set_selected_shops(conn: sqlite3.Connection, shop_ids: list[int]) -> list[int]:
+    clean = normalize_shop_ids(shop_ids)
+    if not clean:
+        raise InputError("Wybierz co najmniej jeden sklep")
+    for sid in clean:
+        get_shop(conn, sid)
+    set_state(conn, "selected_shop_ids", json.dumps(clean))
+    set_state(conn, "active_shop_id", str(clean[0]))
+    return clean
+
+
 def set_active_shop(conn: sqlite3.Connection, shop_id: int) -> None:
     get_shop(conn, shop_id)
     set_state(conn, "active_shop_id", str(shop_id))
+    set_state(conn, "selected_shop_ids", json.dumps([int(shop_id)]))
+
+
+def resolve_record_shop(
+    conn: sqlite3.Connection,
+    table: str,
+    record_id: int,
+    allowed_shop_ids: list[int],
+    not_found_msg: str,
+) -> int:
+    row = conn.execute(f"SELECT shop_id FROM {table} WHERE id = ?", (record_id,)).fetchone()
+    allowed = set(normalize_shop_ids(allowed_shop_ids))
+    if row is None or int(row["shop_id"]) not in allowed:
+        raise NotFoundError(not_found_msg)
+    return int(row["shop_id"])
 
 
 def create_shop(conn: sqlite3.Connection, code: str, name: str, kind: str, description: str = "") -> int:
@@ -602,6 +692,167 @@ def create_register(conn: sqlite3.Connection, shop_id: int, data: dict) -> int:
         return cur.lastrowid
 
 
+def _sync_primary_supplier_in_tx(
+    conn: sqlite3.Connection,
+    shop_id: int,
+    product_id: int,
+    supplier_id: int | None,
+    sales_rep_id: int | None,
+    purchase_price: float,
+) -> None:
+    if supplier_id is None:
+        conn.execute("UPDATE product_suppliers SET is_primary = 0 WHERE product_id = ?", (product_id,))
+        return
+    sup = supplier_row(conn, shop_id, int(supplier_id))
+    lead = int(sup["lead_time_days"])
+    conn.execute("UPDATE product_suppliers SET is_primary = 0 WHERE product_id = ? AND supplier_id != ?", (product_id, sup["id"]))
+    conn.execute(
+        "INSERT INTO product_suppliers (product_id, supplier_id, sales_rep_id, purchase_price, lead_time_days, is_primary) "
+        "VALUES (?, ?, ?, ?, ?, 1) "
+        "ON CONFLICT(product_id, supplier_id) DO UPDATE SET "
+        "sales_rep_id = excluded.sales_rep_id, purchase_price = excluded.purchase_price, is_primary = 1",
+        (product_id, sup["id"], sales_rep_id, round(float(purchase_price), 2), lead),
+    )
+
+
+def _replace_product_suppliers_in_tx(
+    conn: sqlite3.Connection,
+    shop_id: int,
+    product_id: int,
+    suppliers_list: list[dict],
+    default_price: float,
+) -> None:
+    deduped: dict[int, dict] = {}
+    for item in suppliers_list:
+        sid = int(item["supplier_id"])
+        sup = supplier_row(conn, shop_id, sid)
+        rep_id = item.get("sales_rep_id")
+        if rep_id is not None:
+            sales_rep_row(conn, shop_id, int(rep_id))
+        price = round(float(item["purchase_price"]) if item.get("purchase_price") is not None else float(default_price), 2)
+        lead = int(item["lead_time_days"]) if item.get("lead_time_days") is not None else int(sup["lead_time_days"])
+        deduped[sid] = {
+            "supplier_id": sid,
+            "sales_rep_id": int(rep_id) if rep_id is not None else None,
+            "purchase_price": price,
+            "lead_time_days": lead,
+            "is_primary": bool(item.get("is_primary")),
+        }
+    conn.execute("DELETE FROM product_suppliers WHERE product_id = ?", (product_id,))
+    entries = list(deduped.values())
+    if not entries:
+        conn.execute("UPDATE products SET supplier_id = NULL, sales_rep_id = NULL, updated_at = ? WHERE id = ?", (now_iso(), product_id))
+        return
+    primary_entry = next((e for e in entries if e["is_primary"]), entries[0])
+    for e in entries:
+        e["is_primary"] = 1 if e["supplier_id"] == primary_entry["supplier_id"] else 0
+    conn.executemany(
+        "INSERT INTO product_suppliers (product_id, supplier_id, sales_rep_id, purchase_price, lead_time_days, is_primary) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        [
+            (product_id, e["supplier_id"], e["sales_rep_id"], e["purchase_price"], e["lead_time_days"], e["is_primary"])
+            for e in entries
+        ],
+    )
+    conn.execute(
+        "UPDATE products SET supplier_id = ?, sales_rep_id = ?, updated_at = ? WHERE id = ?",
+        (primary_entry["supplier_id"], primary_entry["sales_rep_id"], now_iso(), product_id),
+    )
+
+
+def upsert_product_supplier(conn: sqlite3.Connection, shop_id: int, product_id: int, data: dict) -> None:
+    with transaction(conn):
+        prod = product_row(conn, shop_id, product_id)
+        sup = supplier_row(conn, shop_id, int(data["supplier_id"]))
+        rep_id = data.get("sales_rep_id")
+        if rep_id is not None:
+            sales_rep_row(conn, shop_id, int(rep_id))
+            rep_id = int(rep_id)
+        price = round(float(data["purchase_price"]) if data.get("purchase_price") is not None else float(prod["purchase_price"]), 2)
+        lead = int(data["lead_time_days"]) if data.get("lead_time_days") is not None else int(sup["lead_time_days"])
+        existing_link = conn.execute(
+            "SELECT is_primary FROM product_suppliers WHERE product_id = ? AND supplier_id = ?",
+            (product_id, sup["id"]),
+        ).fetchone()
+        other_primary = conn.execute(
+            "SELECT 1 FROM product_suppliers WHERE product_id = ? AND supplier_id != ? AND is_primary = 1",
+            (product_id, sup["id"]),
+        ).fetchone()
+        make_primary = bool(data.get("is_primary")) or (
+            other_primary is None and (existing_link is None or bool(existing_link["is_primary"]))
+        )
+        if make_primary:
+            conn.execute("UPDATE product_suppliers SET is_primary = 0 WHERE product_id = ?", (product_id,))
+        conn.execute(
+            "INSERT INTO product_suppliers (product_id, supplier_id, sales_rep_id, purchase_price, lead_time_days, is_primary) "
+            "VALUES (?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(product_id, supplier_id) DO UPDATE SET "
+            "sales_rep_id = excluded.sales_rep_id, purchase_price = excluded.purchase_price, "
+            "lead_time_days = excluded.lead_time_days, is_primary = excluded.is_primary",
+            (product_id, sup["id"], rep_id, price, lead, 1 if make_primary else 0),
+        )
+        if make_primary:
+            if data.get("purchase_price") is not None:
+                conn.execute(
+                    "UPDATE products SET supplier_id = ?, sales_rep_id = ?, purchase_price = ?, updated_at = ? WHERE id = ?",
+                    (sup["id"], rep_id, price, now_iso(), product_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE products SET supplier_id = ?, sales_rep_id = ?, updated_at = ? WHERE id = ?",
+                    (sup["id"], rep_id, now_iso(), product_id),
+                )
+        enqueue_event(
+            conn,
+            shop_id,
+            "product.supplier_updated",
+            f"Powiązano dostawcę {sup['name']} z produktem {prod['name']}",
+            {"product_id": product_id, "supplier_id": sup["id"], "is_primary": make_primary},
+        )
+
+
+def remove_product_supplier(conn: sqlite3.Connection, shop_id: int, product_id: int, supplier_id: int) -> None:
+    with transaction(conn):
+        prod = product_row(conn, shop_id, product_id)
+        existing = conn.execute(
+            "SELECT is_primary FROM product_suppliers WHERE product_id = ? AND supplier_id = ?",
+            (product_id, supplier_id),
+        ).fetchone()
+        if existing is None:
+            raise NotFoundError(f"Powiązanie produktu {product_id} z dostawcą {supplier_id} nie istnieje")
+        was_primary = bool(existing["is_primary"])
+        conn.execute(
+            "DELETE FROM product_suppliers WHERE product_id = ? AND supplier_id = ?",
+            (product_id, supplier_id),
+        )
+        if was_primary:
+            replacement = conn.execute(
+                "SELECT supplier_id, sales_rep_id FROM product_suppliers WHERE product_id = ? ORDER BY purchase_price ASC, id ASC LIMIT 1",
+                (product_id,),
+            ).fetchone()
+            if replacement is not None:
+                conn.execute(
+                    "UPDATE product_suppliers SET is_primary = 1 WHERE product_id = ? AND supplier_id = ?",
+                    (product_id, replacement["supplier_id"]),
+                )
+                conn.execute(
+                    "UPDATE products SET supplier_id = ?, sales_rep_id = ?, updated_at = ? WHERE id = ?",
+                    (replacement["supplier_id"], replacement["sales_rep_id"], now_iso(), product_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE products SET supplier_id = NULL, sales_rep_id = NULL, updated_at = ? WHERE id = ?",
+                    (now_iso(), product_id),
+                )
+        enqueue_event(
+            conn,
+            shop_id,
+            "product.supplier_removed",
+            f"Usunięto powiązanie dostawcy {supplier_id} z produktem {prod['name']}",
+            {"product_id": product_id, "supplier_id": supplier_id},
+        )
+
+
 def create_product(conn: sqlite3.Connection, shop_id: int, data: dict) -> int:
     stamp = now_iso()
     vat_rate = float(data.get("vat_rate", 23))
@@ -651,6 +902,23 @@ def create_product(conn: sqlite3.Connection, shop_id: int, data: dict) -> int:
         except sqlite3.IntegrityError as exc:
             raise ConflictError(f"Produkt o SKU {data['sku']} już istnieje") from exc
         product_id = cur.lastrowid
+        purchase_price = round(float(data.get("purchase_price", 0)), 2)
+        suppliers_payload = data.get("suppliers")
+        if suppliers_payload is not None:
+            entries = list(suppliers_payload)
+            if supplier_id is not None and not any(int(s["supplier_id"]) == int(supplier_id) for s in entries):
+                entries.insert(
+                    0,
+                    {
+                        "supplier_id": int(supplier_id),
+                        "sales_rep_id": sales_rep_id,
+                        "purchase_price": purchase_price,
+                        "is_primary": not any(s.get("is_primary") for s in entries),
+                    },
+                )
+            _replace_product_suppliers_in_tx(conn, shop_id, product_id, entries, purchase_price)
+        elif supplier_id is not None:
+            _sync_primary_supplier_in_tx(conn, shop_id, product_id, int(supplier_id), sales_rep_id, purchase_price)
         initial_qty = float(data.get("stock_qty", 0))
         if initial_qty > 0:
             log_movement(conn, shop_id, product_id, initial_qty, "Stan początkowy", "init", product_id, stamp)
@@ -685,36 +953,45 @@ def update_product(conn: sqlite3.Connection, shop_id: int, product_id: int, data
         "active",
     }
     updates = {k: v for k, v in data.items() if k in allowed}
-    if not updates:
+    has_suppliers_payload = "suppliers" in data and data["suppliers"] is not None
+    if not updates and not has_suppliers_payload:
         product_row(conn, shop_id, product_id)
         return
     with transaction(conn):
         existing = product_row(conn, shop_id, product_id)
-        if "supplier_id" in updates and updates["supplier_id"] is not None:
-            supplier_row(conn, shop_id, int(updates["supplier_id"]))
-        if "sales_rep_id" in updates and updates["sales_rep_id"] is not None:
-            sales_rep_row(conn, shop_id, int(updates["sales_rep_id"]))
-        if "vat_rate" in updates and "ptu_letter" not in updates:
-            updates["ptu_letter"] = vat_to_ptu(float(updates["vat_rate"]))
-        if "active" in updates and updates["active"] is not None:
-            updates["active"] = 1 if updates["active"] else 0
-        if "pack_size" in updates and updates["pack_size"] is not None:
-            updates["pack_size"] = max(1, int(updates["pack_size"]))
-        if "ean" in updates and updates["ean"] is not None:
-            updates["ean"] = updates["ean"].strip() or None
-        if "plu" in updates and updates["plu"] is not None:
-            updates["plu"] = updates["plu"].strip() or None
-        updates["updated_at"] = now_iso()
-        cols = ", ".join(f"{k} = ?" for k in updates)
-        values = list(updates.values()) + [product_id, shop_id]
-        try:
-            conn.execute(f"UPDATE products SET {cols} WHERE id = ? AND shop_id = ?", values)
-        except sqlite3.IntegrityError as exc:
-            raise ConflictError("Produkt o takim SKU już istnieje") from exc
-        if "stock_qty" in updates:
-            delta = float(updates["stock_qty"]) - float(existing["stock_qty"])
-            if abs(delta) > 1e-9:
-                log_movement(conn, shop_id, product_id, delta, "Edycja stanu", "edit", product_id, updates["updated_at"])
+        if updates:
+            if "supplier_id" in updates and updates["supplier_id"] is not None:
+                supplier_row(conn, shop_id, int(updates["supplier_id"]))
+            if "sales_rep_id" in updates and updates["sales_rep_id"] is not None:
+                sales_rep_row(conn, shop_id, int(updates["sales_rep_id"]))
+            if "vat_rate" in updates and "ptu_letter" not in updates:
+                updates["ptu_letter"] = vat_to_ptu(float(updates["vat_rate"]))
+            if "active" in updates and updates["active"] is not None:
+                updates["active"] = 1 if updates["active"] else 0
+            if "pack_size" in updates and updates["pack_size"] is not None:
+                updates["pack_size"] = max(1, int(updates["pack_size"]))
+            if "ean" in updates and updates["ean"] is not None:
+                updates["ean"] = updates["ean"].strip() or None
+            if "plu" in updates and updates["plu"] is not None:
+                updates["plu"] = updates["plu"].strip() or None
+            updates["updated_at"] = now_iso()
+            cols = ", ".join(f"{k} = ?" for k in updates)
+            values = list(updates.values()) + [product_id, shop_id]
+            try:
+                conn.execute(f"UPDATE products SET {cols} WHERE id = ? AND shop_id = ?", values)
+            except sqlite3.IntegrityError as exc:
+                raise ConflictError("Produkt o takim SKU już istnieje") from exc
+            if "stock_qty" in updates:
+                delta = float(updates["stock_qty"]) - float(existing["stock_qty"])
+                if abs(delta) > 1e-9:
+                    log_movement(conn, shop_id, product_id, delta, "Edycja stanu", "edit", product_id, updates["updated_at"])
+        final_price = float(updates.get("purchase_price", existing["purchase_price"]))
+        if has_suppliers_payload:
+            _replace_product_suppliers_in_tx(conn, shop_id, product_id, list(data["suppliers"]), final_price)
+        elif any(k in updates for k in ("supplier_id", "sales_rep_id", "purchase_price")):
+            final_sup = updates["supplier_id"] if "supplier_id" in updates else existing["supplier_id"]
+            final_rep = updates["sales_rep_id"] if "sales_rep_id" in updates else existing["sales_rep_id"]
+            _sync_primary_supplier_in_tx(conn, shop_id, product_id, final_sup, final_rep, final_price)
 
 
 def adjust_stock(
@@ -770,13 +1047,14 @@ def delete_product(conn: sqlite3.Connection, shop_id: int, product_id: int) -> N
 
 def bulk_update_category(
     conn: sqlite3.Connection,
-    shop_id: int,
+    shop_ids: int | list[int],
     product_ids: list[int],
     category: str,
     subcategory: str = "",
 ) -> int:
     clean_ids = sorted({int(pid) for pid in product_ids})
-    if not clean_ids:
+    sids = normalize_shop_ids(shop_ids)
+    if not clean_ids or not sids:
         return 0
     cat = category.strip()
     sub = subcategory.strip()
@@ -784,16 +1062,17 @@ def bulk_update_category(
         raise InputError("Kategoria nie może być pusta")
     stamp = now_iso()
     with transaction(conn):
-        placeholders = ",".join("?" for _ in clean_ids)
+        ph_prod = ",".join("?" for _ in clean_ids)
+        ph_shop, shop_params = in_clause(sids)
         cur = conn.execute(
             f"UPDATE products SET category = ?, subcategory = CASE WHEN ? != '' THEN ? ELSE subcategory END, updated_at = ? "
-            f"WHERE shop_id = ? AND id IN ({placeholders})",
-            [cat, sub, sub, stamp, shop_id, *clean_ids],
+            f"WHERE shop_id IN ({ph_shop}) AND id IN ({ph_prod})",
+            [cat, sub, sub, stamp, *shop_params, *clean_ids],
         )
         updated = cur.rowcount
         enqueue_event(
             conn,
-            shop_id,
+            sids[0],
             "products.bulk_categorized",
             f"Przypisano kategorię {cat} do {updated} produktów",
             {"count": updated, "category": cat, "subcategory": sub},
@@ -832,11 +1111,15 @@ def create_order(
     expected_date: str | None = None,
     notes: str = "",
     status: str = "draft",
+    origin: str | None = None,
 ) -> int:
     if not items:
         raise InputError("Zamówienie musi zawierać co najmniej jedną pozycję")
     if status not in ("draft", "sent"):
         status = "draft"
+    resolved_origin = origin or ("customer" if order_type == "customer" else "manual")
+    if resolved_origin not in ("refill", "manual", "customer", "import"):
+        resolved_origin = "manual"
     with transaction(conn):
         counterparty = counterparty_name.strip()
         if order_type == "supplier" and supplier_id is not None:
@@ -853,9 +1136,9 @@ def create_order(
         number = next_doc_number(conn, shop_id, "orders", "order_number", prefix)
         stamp = now_iso()
         cur = conn.execute(
-            "INSERT INTO orders (shop_id, order_number, order_type, counterparty_name, supplier_id, sales_rep_id, status, expected_date, created_at, notes) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (shop_id, number, order_type, counterparty, supplier_id, sales_rep_id, status, expected_date, stamp, notes.strip()),
+            "INSERT INTO orders (shop_id, order_number, order_type, origin, counterparty_name, supplier_id, sales_rep_id, status, expected_date, created_at, notes) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (shop_id, number, order_type, resolved_origin, counterparty, supplier_id, sales_rep_id, status, expected_date, stamp, notes.strip()),
         )
         order_id = cur.lastrowid
         total_pln = 0.0
@@ -966,7 +1249,13 @@ def create_receipt(
         )
 
 
-def set_order_status(conn: sqlite3.Connection, shop_id: int, order_id: int, status: str) -> None:
+def set_order_status(
+    conn: sqlite3.Connection,
+    shop_id: int,
+    order_id: int,
+    status: str,
+    received_items: list[dict] | None = None,
+) -> None:
     with transaction(conn):
         order = conn.execute("SELECT * FROM orders WHERE id = ? AND shop_id = ?", (order_id, shop_id)).fetchone()
         if order is None:
@@ -982,14 +1271,31 @@ def set_order_status(conn: sqlite3.Connection, shop_id: int, order_id: int, stat
         if status == "received" and order["order_type"] == "supplier":
             existing_pz = conn.execute("SELECT id FROM receipts WHERE order_id = ?", (order_id,)).fetchone()
             if existing_pz is None:
-                items = conn.execute("SELECT product_id, qty, unit_price FROM order_items WHERE order_id = ?", (order_id,)).fetchall()
+                order_rows = conn.execute(
+                    "SELECT product_id, qty, unit_price FROM order_items WHERE order_id = ?",
+                    (order_id,),
+                ).fetchall()
+                if received_items:
+                    price_map = {int(r["product_id"]): float(r["unit_price"]) for r in order_rows}
+                    pz_items = [
+                        {
+                            "product_id": int(ri["product_id"]),
+                            "qty": float(ri["qty"]),
+                            "unit_cost": ri["unit_cost"] if ri.get("unit_cost") is not None else price_map.get(int(ri["product_id"])),
+                        }
+                        for ri in received_items
+                    ]
+                    note = f"Potwierdzone przyjęcie do zamówienia {order['order_number']}"
+                else:
+                    pz_items = [{"product_id": r["product_id"], "qty": r["qty"], "unit_cost": r["unit_price"]} for r in order_rows]
+                    note = f"Przyjęcie do zamówienia {order['order_number']}"
                 _create_receipt_in_tx(
                     conn,
                     shop_id,
-                    [{"product_id": r["product_id"], "qty": r["qty"], "unit_cost": r["unit_price"]} for r in items],
+                    pz_items,
                     supplier_id=order["supplier_id"],
                     order_id=order_id,
-                    notes=f"Przyjęcie do zamówienia {order['order_number']}",
+                    notes=note,
                 )
         enqueue_event(
             conn,
@@ -1269,7 +1575,13 @@ def create_invoice(
         return invoice_id
 
 
-def receive_invoice_pz(conn: sqlite3.Connection, shop_id: int, invoice_id: int, update_purchase_price: bool = True) -> tuple[int, int]:
+def receive_invoice_pz(
+    conn: sqlite3.Connection,
+    shop_id: int,
+    invoice_id: int,
+    update_purchase_price: bool = True,
+    custom_items: list[dict] | None = None,
+) -> tuple[int, int]:
     with transaction(conn):
         inv = conn.execute("SELECT * FROM invoices WHERE id = ? AND shop_id = ?", (invoice_id, shop_id)).fetchone()
         if inv is None:
@@ -1280,15 +1592,22 @@ def receive_invoice_pz(conn: sqlite3.Connection, shop_id: int, invoice_id: int, 
             raise ConflictError("Faktura została już przyjęta na magazyn dokumentem PZ")
         rows = conn.execute("SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY id", (invoice_id,)).fetchall()
         matched: list[dict] = []
-        for r in rows:
-            pid = r["product_id"]
-            if pid is None and r["ean"]:
-                found = conn.execute("SELECT id FROM products WHERE shop_id = ? AND ean = ? LIMIT 1", (shop_id, r["ean"])).fetchone()
-                if found:
-                    pid = found["id"]
-                    conn.execute("UPDATE invoice_items SET product_id = ? WHERE id = ?", (pid, r["id"]))
-            if pid is not None:
-                matched.append({"product_id": pid, "qty": r["qty"], "unit_cost": r["unit_price_net"]})
+        if custom_items:
+            inv_price_map = {int(r["product_id"]): float(r["unit_price_net"]) for r in rows if r["product_id"] is not None}
+            for ci in custom_items:
+                pid = int(ci["product_id"])
+                cost = ci["unit_cost"] if ci.get("unit_cost") is not None else inv_price_map.get(pid)
+                matched.append({"product_id": pid, "qty": float(ci["qty"]), "unit_cost": cost})
+        else:
+            for r in rows:
+                pid = r["product_id"]
+                if pid is None and r["ean"]:
+                    found = conn.execute("SELECT id FROM products WHERE shop_id = ? AND ean = ? LIMIT 1", (shop_id, r["ean"])).fetchone()
+                    if found:
+                        pid = found["id"]
+                        conn.execute("UPDATE invoice_items SET product_id = ? WHERE id = ?", (pid, r["id"]))
+                if pid is not None:
+                    matched.append({"product_id": pid, "qty": r["qty"], "unit_cost": r["unit_price_net"]})
         if not matched:
             raise InputError("Faktura nie zawiera powiązanych pozycji magazynowych do przyjęcia PZ")
         receipt_id = _create_receipt_in_tx(

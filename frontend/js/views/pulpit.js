@@ -1,15 +1,23 @@
 import { h, fmt } from '../dom.js';
-import { icon } from '../icons.js';
+import { icon, categoryIcon } from '../icons.js';
 import { api } from '../api.js';
-import { emit, navigateTo } from '../store.js';
+import { navigateTo, isMultiShop, selectedShops } from '../store.js';
 import { REGISTER_STATUS, statusBadge } from '../labels.js';
-import { badge, emptyState, barChart7d, toast, toastError } from '../ui.js';
-import { openOrderModal, openSaleModal, openReceiptModal, openAutoCategorizeModal } from '../modals.js';
+import { badge, shopTag, supplierAvatar, emptyState, barChart7d } from '../ui.js';
+import { openOrderModal, openConfirmOrderReceiveModal } from '../modals.js';
+
+const state = {
+  showAllRefills: false
+};
 
 export default {
   id: 'pulpit',
   label: 'Pulpit',
   icon: 'dashboard',
+
+  resetState() {
+    state.showAllRefills = false;
+  },
 
   async render(root) {
     const data = await api.get('/dashboard');
@@ -21,31 +29,78 @@ export default {
     const registers = data?.pos_registers || [];
     const salesByDay = data?.sales_by_day || [];
 
-    async function receiveOrder(order) {
-      try {
-        await api.patch(`/orders/${order.id}/status`, { status: 'received' });
-        emit('data-changed');
-        toast(`Przyjęto dostawę ${order.order_number}`, 'ok');
-      } catch (err) {
-        toastError(err);
-      }
-    }
+    const picked = selectedShops();
+    const headingTitle = isMultiShop()
+      ? (picked.length > 1 ? `Wszystkie sklepy (${picked.length})` : (shop.name || 'Pulpit sklepu'))
+      : (shop.name || 'Pulpit sklepu');
 
-    const pulseItems = [
-      h('span', { class: 'pulse-item' }, h('strong', null, fmt.num(k.total_products ?? 0)), 'produktów'),
+    const pulsePills = [
       h(
-        'span',
-        { class: ['pulse-item', Number(k.low_stock_count) > 0 && 'tone-crit'] },
-        h('span', { class: 'pulse-dot', 'aria-hidden': 'true' }),
+        'button',
+        {
+          type: 'button',
+          class: 'pulse-pill',
+          onclick: () => navigateTo('magazyn', { stock_filter: 'all', category: '' })
+        },
+        icon('package', 14),
+        h('strong', null, fmt.num(k.total_products ?? 0)),
+        'produktów'
+      ),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: ['pulse-pill', Number(k.low_stock_count) > 0 && 'tone-warn'],
+          onclick: () => navigateTo('magazyn', { stock_filter: 'low', category: '' })
+        },
+        icon('alert', 14),
         h('strong', null, fmt.num(k.low_stock_count ?? 0)),
         'poniżej minimum'
       ),
-      Number(k.out_of_stock_count) > 0 &&
-        h('span', { class: 'pulse-item tone-crit' }, h('strong', null, fmt.num(k.out_of_stock_count)), 'braków'),
-      h('span', { class: 'pulse-item' }, h('strong', null, fmt.num(k.pending_orders_count ?? 0)), fmt.plural(k.pending_orders_count ?? 0, 'dostawa w drodze', 'dostawy w drodze', 'dostaw w drodze')),
-      h('span', { class: 'pulse-item' }, 'utarg 7 dni:', h('strong', null, fmt.moneyWhole(k.sales_7d_pln ?? 0))),
-      Number(k.unpaid_invoices_count) > 0 &&
-        h('span', { class: ['pulse-item', Number(k.overdue_invoices_count) > 0 && 'tone-warn'] }, h('strong', null, fmt.num(k.unpaid_invoices_count)), 'nieopłaconych faktur')
+      h(
+        'button',
+        {
+          type: 'button',
+          class: ['pulse-pill', Number(k.out_of_stock_count) > 0 && 'tone-crit'],
+          onclick: () => navigateTo('magazyn', { stock_filter: 'out', category: '' })
+        },
+        icon('alert', 14),
+        h('strong', null, fmt.num(k.out_of_stock_count ?? 0)),
+        fmt.plural(k.out_of_stock_count ?? 0, 'brak', 'braki', 'braków')
+      ),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'pulse-pill',
+          onclick: () => navigateTo('dostawy')
+        },
+        icon('truck', 14),
+        h('strong', null, fmt.num(k.pending_orders_count ?? 0)),
+        fmt.plural(k.pending_orders_count ?? 0, 'dostawa w drodze', 'dostawy w drodze', 'dostaw w drodze')
+      ),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: ['pulse-pill', Number(k.unpaid_invoices_count) > 0 && (Number(k.overdue_invoices_count) > 0 ? 'tone-crit' : 'tone-warn')],
+          onclick: () => navigateTo('faktury', { filter: 'unpaid' })
+        },
+        icon('file', 14),
+        h('strong', null, fmt.num(k.unpaid_invoices_count ?? 0)),
+        fmt.plural(k.unpaid_invoices_count ?? 0, 'nieopłacona faktura', 'nieopłacone faktury', 'nieopłaconych faktur')
+      ),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'pulse-pill tone-accent',
+          onclick: () => navigateTo('sprzedaz')
+        },
+        icon('trend', 14),
+        'Utarg 7 dni:',
+        h('strong', null, fmt.moneyWhole(k.sales_7d_pln ?? 0))
+      )
     ];
 
     const header = h(
@@ -54,109 +109,205 @@ export default {
       h(
         'div',
         { class: 'page-head-main' },
-        h('h1', { class: 'page-title' }, shop.name || 'Pulpit sklepu'),
-        h('div', { class: 'pulse-line' }, pulseItems)
-      ),
-      h(
-        'div',
-        { class: 'page-actions' },
-        Number(k.uncategorized_count) > 0 &&
-          h(
-            'button',
-            { type: 'button', class: 'btn btn-soft', onclick: () => openAutoCategorizeModal() },
-            icon('wand', 15),
-            `Auto-kategoryzuj (${fmt.num(k.uncategorized_count)})`
-          ),
-        h('button', { type: 'button', class: 'btn', onclick: () => openReceiptModal() }, icon('inbox', 15), '+ Przyjęcie PZ'),
-        h('button', { type: 'button', class: 'btn btn-primary', onclick: () => openSaleModal({ registers }) }, icon('cart', 15), '+ Sprzedaż')
+        h('h1', { class: 'page-title' }, headingTitle),
+        h('div', { class: 'pulse-pills' }, pulsePills)
       )
     );
 
-    const refillsSection = h(
+    const refillListWrap = h('div', { class: 'refill-list' });
+    const refillFooterWrap = h('div');
+
+    function paintRefills() {
+      const visible = state.showAllRefills ? refills : refills.slice(0, 5);
+      if (!refills.length) {
+        refillListWrap.replaceChildren(emptyState('Wszystkie stany powyżej minimum'));
+        refillFooterWrap.replaceChildren();
+        return;
+      }
+      refillListWrap.replaceChildren(
+        ...visible.map((r) => {
+          const items = r.items || [];
+          const zeroCount = items.filter((it) => Number(it.stock_qty) <= 0).length;
+          const critCount = Number(r.critical_count) || 0;
+          const sched = [r.delivery_days, r.cutoff_hour ? `do ${r.cutoff_hour}` : null].filter(Boolean).join(' · ');
+          const contextParts = [
+            `${fmt.num(r.items_count)} ${fmt.plural(r.items_count, 'pozycja', 'pozycje', 'pozycji')}`,
+            zeroCount > 0 ? `${zeroCount} na zerze` : (critCount > 0 ? `${critCount} pilne` : null)
+          ].filter(Boolean).join(' · ');
+
+          return h(
+            'div',
+            { class: 'refill-row' },
+            supplierAvatar(r.supplier_name, r.supplier_id),
+            h(
+              'div',
+              { class: 'refill-row-main' },
+              h(
+                'div',
+                { class: 'refill-row-top' },
+                h('span', { class: 'refill-row-name' }, r.supplier_name),
+                shopTag(r.shop_name),
+                badge(contextParts, zeroCount > 0 || critCount > 0 ? 'crit' : 'warn')
+              ),
+              h(
+                'div',
+                { class: 'refill-row-sub' },
+                sched && h('span', null, sched),
+                r.rep_name && h('span', null, r.rep_name),
+                Number(r.min_order_pln) > 0 &&
+                  h('span', { class: r.below_min_order ? 'is-below' : null }, r.below_min_order ? `poniżej min. ${fmt.moneyWhole(r.min_order_pln)}` : `min. ${fmt.moneyWhole(r.min_order_pln)}`)
+              )
+            ),
+            h(
+              'div',
+              { class: 'refill-row-right' },
+              h('span', { class: 'refill-row-price num' }, fmt.money(r.total_pln)),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn btn-primary btn-sm',
+                  onclick: () => openOrderModal({ supplierId: r.supplier_id, prefillItems: items, fromRefill: true, refillMeta: r })
+                },
+                'Otwórz szkic'
+              )
+            )
+          );
+        })
+      );
+
+      if (refills.length > 5) {
+        refillFooterWrap.replaceChildren(
+          h(
+            'div',
+            { class: 'refill-list-more' },
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-ghost btn-sm',
+                onclick: () => {
+                  state.showAllRefills = !state.showAllRefills;
+                  paintRefills();
+                }
+              },
+              state.showAllRefills ? icon('chevronUp', 14) : icon('chevronDown', 14),
+              state.showAllRefills ? 'Zwiń listę' : `Pokaż wszystkich (${refills.length})`
+            )
+          )
+        );
+      } else {
+        refillFooterWrap.replaceChildren();
+      }
+    }
+
+    paintRefills();
+
+    const refillsPanel = h(
       'section',
-      { class: 'section' },
+      { class: 'surface pulpit-main-card' },
       h(
         'div',
-        { class: 'section-head' },
-        h('h2', { class: 'section-title' }, icon('truck', 17), 'Zamówienia zbiorcze wg dostawcy'),
-        h('span', { class: 'section-meta' }, refills.length ? `${refills.length} ${fmt.plural(refills.length, 'dostawca do uzupełnienia', 'dostawców do uzupełnienia', 'dostawców do uzupełnienia')}` : 'Stany w normie')
+        { class: 'section-head', style: { marginBottom: '10px' } },
+        h(
+          'div',
+          { style: { minWidth: '0' } },
+          h('h2', { class: 'section-title' }, icon('truck', 17), 'Sugerowane uzupełnienia'),
+          h('div', { class: 'section-meta' }, 'Na podstawie braków i sprzedaży z 7 dni')
+        ),
+        h('span', { class: 'section-meta' }, refills.length ? `${refills.length} ${fmt.plural(refills.length, 'dostawca', 'dostawców', 'dostawców')}` : 'Stany w normie')
       ),
-      refills.length
+      refillListWrap,
+      refillFooterWrap
+    );
+
+    const deliveriesCard = h(
+      'section',
+      { class: 'surface' },
+      h(
+        'div',
+        { class: 'section-head', style: { marginBottom: '10px' } },
+        h('h2', { class: 'section-title' }, icon('inbox', 17), 'Dostawy w drodze'),
+        h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => navigateTo('dostawy') }, 'Wszystkie', icon('chevronRight', 14))
+      ),
+      deliveries.length
         ? h(
             'div',
-            { class: 'grid-refills' },
-            refills.map((r) => {
-              const items = r.items || [];
-              const sched = [r.delivery_days, r.cutoff_hour ? `do ${r.cutoff_hour}` : null].filter(Boolean).join(' · ');
-              return h(
-                'article',
-                { class: 'refill-card' },
+            { class: 'list-rows' },
+            deliveries.slice(0, 4).map((d) =>
+              h(
+                'div',
+                { class: 'list-row' },
                 h(
                   'div',
-                  { class: 'refill-top' },
+                  { class: 'list-row-main' },
                   h(
                     'div',
-                    { style: { minWidth: '0' } },
-                    h('h3', { class: 'refill-name' }, r.supplier_name),
-                    h(
-                      'div',
-                      { class: 'refill-sub' },
-                      r.rep_name && h('span', null, r.rep_name),
-                      r.rep_phone && h('span', { class: 'num' }, r.rep_phone)
-                    )
+                    { class: 'exp-title-row' },
+                    h('span', { class: 'list-row-title' }, d.counterparty_name || d.order_number),
+                    shopTag(d.shop_name)
                   ),
-                  sched && badge(sched, 'neutral')
+                  h('span', { class: 'list-row-sub' }, `${d.order_number} · ${fmt.num(d.items_count)} poz. · termin ${fmt.dateShort(d.expected_date)}`)
                 ),
                 h(
                   'div',
-                  { class: 'refill-metrics' },
-                  h(
-                    'div',
-                    { class: 'refill-count' },
-                    h('span', null, `${fmt.num(r.items_count)} ${fmt.plural(r.items_count, 'pozycja', 'pozycje', 'pozycji')}`),
-                    Number(r.critical_count) > 0 && badge(`${r.critical_count} pilne`, 'crit')
-                  ),
-                  h(
-                    'div',
-                    { class: 'refill-total' },
-                    h('div', { class: 'refill-price' }, fmt.money(r.total_pln)),
-                    Number(r.min_order_pln) > 0 &&
-                      h('div', { class: ['refill-min', r.below_min_order && 'is-below'] }, r.below_min_order ? `poniżej min. ${fmt.moneyWhole(r.min_order_pln)}` : `min. ${fmt.moneyWhole(r.min_order_pln)}`)
-                  )
-                ),
-                items.length > 0 &&
-                  h(
-                    'div',
-                    { class: 'refill-preview' },
-                    items.slice(0, 3).map((it) =>
-                      h(
-                        'div',
-                        { class: 'refill-preview-row' },
-                        h('span', { class: 'refill-preview-name' }, it.variant_size && !String(it.name || '').includes(it.variant_size) ? `${it.name} ${it.variant_size}` : it.name),
-                        h('span', { class: 'refill-preview-qty' }, `${fmt.num(it.stock_qty)}/${fmt.num(it.min_stock)} -> +${fmt.num(it.qty)} ${it.unit || 'szt'}`)
-                      )
-                    ),
-                    items.length > 3 && h('span', { class: 'section-meta' }, `+ ${items.length - 3} więcej`)
-                  ),
-                h(
-                  'div',
-                  { class: 'refill-foot' },
-                  h('span', { class: 'section-meta' }, r.lead_time_days ? `Dostawa ${r.lead_time_days} ${fmt.plural(r.lead_time_days, 'dzień', 'dni', 'dni')}` : ''),
-                  h(
-                    'button',
-                    {
-                      type: 'button',
-                      class: 'btn btn-primary btn-sm',
-                      onclick: () => openOrderModal({ supplierId: r.supplier_id, prefillItems: items, fromRefill: true, refillMeta: r })
-                    },
-                    'Otwórz zamówienie'
-                  )
+                  { class: 'list-row-right' },
+                  h('button', { type: 'button', class: 'btn btn-soft btn-sm', onclick: () => openConfirmOrderReceiveModal(d) }, 'Przyjmij PZ')
                 )
-              );
-            })
+              )
+            )
           )
-        : h('div', { class: 'surface' }, emptyState('Wszystkie stany powyżej minimum'))
+        : emptyState('Brak otwartych dostaw')
     );
+
+    const posCard = h(
+      'section',
+      { class: 'surface' },
+      h(
+        'div',
+        { class: 'section-head', style: { marginBottom: '10px' } },
+        h('h2', { class: 'section-title' }, icon('monitor', 17), 'Kasy i utarg (7 dni)'),
+        h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => navigateTo('sprzedaz') }, `Dziś: ${fmt.moneyWhole(k.sales_today_pln ?? 0)}`, icon('chevronRight', 14))
+      ),
+      barChart7d(salesByDay),
+      registers.length > 0 &&
+        h(
+          'div',
+          { class: 'pos-mini-list' },
+          registers.slice(0, 4).map((r) => {
+            const st = statusBadge(REGISTER_STATUS, r.status);
+            return h(
+              'button',
+              {
+                type: 'button',
+                class: 'pos-mini-row',
+                onclick: () => navigateTo('sprzedaz', { register_id: String(r.id) })
+              },
+              h('span', { class: ['status-dot', `tone-${st.tone}`], 'aria-hidden': 'true' }),
+              h('span', { class: 'pos-mini-name' }, r.name),
+              shopTag(r.shop_name),
+              h('span', { class: 'pos-mini-val num' }, fmt.moneyWhole(r.today_total_pln)),
+              h('span', { class: 'pos-mini-cnt num' }, `${fmt.num(r.today_receipts)} par.`)
+            );
+          })
+        )
+    );
+
+    const topGrid = h(
+      'div',
+      { class: 'pulpit-grid' },
+      refillsPanel,
+      h('div', { class: 'pulpit-side' }, deliveriesCard, posCard)
+    );
+
+    const sortedCats = [...categories].sort((a, b) => {
+      const aScore = (Number(a.out_count) || 0) * 10 + (Number(a.low_count) || 0);
+      const bScore = (Number(b.out_count) || 0) * 10 + (Number(b.low_count) || 0);
+      if (bScore !== aScore) return bScore - aScore;
+      return (Number(b.total_skus) || 0) - (Number(a.total_skus) || 0);
+    });
+    const shortageCats = sortedCats.filter((c) => (Number(c.out_count) || 0) > 0 || (Number(c.low_count) || 0) > 0);
+    const displayCats = shortageCats.length ? sortedCats : categories;
 
     const catSection = h(
       'section',
@@ -164,14 +315,14 @@ export default {
       h(
         'div',
         { class: 'section-head' },
-        h('h2', { class: 'section-title' }, icon('layers', 17), 'Kondycja kategorii'),
-        h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => navigateTo('magazyn') }, 'Otwórz magazyn', icon('chevronRight', 14))
+        h('h2', { class: 'section-title' }, icon('layers', 17), shortageCats.length ? 'Kategorie z brakami' : 'Kategorie w magazynie'),
+        h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => navigateTo('magazyn') }, 'Cały magazyn', icon('chevronRight', 14))
       ),
-      categories.length
+      displayCats.length
         ? h(
             'div',
             { class: 'cat-grid' },
-            categories.map((c) => {
+            displayCats.map((c) => {
               const low = Number(c.low_count) || 0;
               const out = Number(c.out_count) || 0;
               return h(
@@ -179,8 +330,9 @@ export default {
                 {
                   type: 'button',
                   class: 'cat-tile',
-                  onclick: () => navigateTo('magazyn', { category: c.category })
+                  onclick: () => navigateTo('magazyn', { category: c.category, stock_filter: 'all' })
                 },
+                h('span', { class: 'cat-tile-ic' }, categoryIcon(c.category, 15)),
                 h('span', { class: 'cat-tile-name' }, c.category),
                 h('span', { class: 'cat-tile-meta' }, `${fmt.num(c.total_skus)} SKU`),
                 out > 0 ? badge(`${out} brak`, 'crit') : low > 0 ? badge(`${low} niskich`, 'warn') : badge('OK', 'ok')
@@ -190,67 +342,6 @@ export default {
         : h('div', { class: 'surface' }, emptyState('Brak kategorii w kartotece'))
     );
 
-    const deliveriesCard = h(
-      'div',
-      { class: 'surface' },
-      h(
-        'div',
-        { class: 'section-head', style: { marginBottom: '12px' } },
-        h('h2', { class: 'section-title' }, icon('inbox', 17), 'Dostawy w drodze'),
-        h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => navigateTo('dostawy') }, 'Wszystkie', icon('chevronRight', 14))
-      ),
-      deliveries.length
-        ? h(
-            'div',
-            { class: 'list-rows' },
-            deliveries.map((d) =>
-              h(
-                'div',
-                { class: 'list-row' },
-                h(
-                  'div',
-                  { class: 'list-row-main' },
-                  h('span', { class: 'list-row-title' }, `${d.order_number} · ${d.counterparty_name}`),
-                  h('span', { class: 'list-row-sub' }, `${fmt.num(d.items_count)} poz. · ${fmt.money(d.total_pln)} · termin ${fmt.dateShort(d.expected_date)}`)
-                ),
-                h(
-                  'div',
-                  { class: 'list-row-right' },
-                  h('button', { type: 'button', class: 'btn btn-soft btn-sm', onclick: () => receiveOrder(d) }, 'Przyjmij PZ')
-                )
-              )
-            )
-          )
-        : emptyState('Brak otwartych dostaw')
-    );
-
-    const posCard = h(
-      'div',
-      { class: 'surface' },
-      h(
-        'div',
-        { class: 'section-head', style: { marginBottom: '12px' } },
-        h('h2', { class: 'section-title' }, icon('monitor', 17), 'Kasy POS i utarg 7 dni'),
-        h('span', { class: 'section-meta' }, `Dziś: ${fmt.moneyWhole(k.sales_today_pln ?? 0)}`)
-      ),
-      registers.length > 0 &&
-        h(
-          'div',
-          { class: 'pos-strip', style: { marginBottom: '12px' } },
-          registers.map((r) => {
-            const st = statusBadge(REGISTER_STATUS, r.status);
-            return h(
-              'div',
-              { class: 'pos-card' },
-              h('div', { class: 'pos-card-top' }, h('span', { class: 'pos-name' }, r.name), badge(st.label, st.tone)),
-              h('span', { class: 'pos-model' }, [r.code, r.last_sync_at ? `sync ${fmt.dateTime(r.last_sync_at)}` : null].filter(Boolean).join(' · ')),
-              h('div', { class: 'pos-stats' }, h('span', { class: 'pos-total' }, fmt.moneyWhole(r.today_total_pln)), h('span', { class: 'pos-count' }, `${fmt.num(r.today_receipts)} par.`))
-            );
-          })
-        ),
-      barChart7d(salesByDay)
-    );
-
-    root.replaceChildren(header, refillsSection, catSection, h('section', { class: 'pair-grid' }, deliveriesCard, posCard));
+    root.replaceChildren(header, topGrid, catSection);
   }
 };

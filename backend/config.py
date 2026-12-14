@@ -17,6 +17,11 @@ class Settings:
     port: int
     db_path: Path
     outbox_poll_seconds: float
+    gemini_api_key: str
+    gemini_model: str
+    llm_api_key: str
+    llm_base_url: str
+    llm_model: str
     smtp_host: str
     ksef_api_url: str
     ksef_token: str
@@ -50,6 +55,11 @@ def get_settings() -> Settings:
         port=port,
         db_path=db_path,
         outbox_poll_seconds=poll,
+        gemini_api_key=_env("GEMINI_API_KEY", ""),
+        gemini_model=_env("GEMINI_MODEL", "gemini-2.5-flash"),
+        llm_api_key=_env("LLM_API_KEY", ""),
+        llm_base_url=_env("LLM_BASE_URL", ""),
+        llm_model=_env("LLM_MODEL", "gpt-6-luna"),
         smtp_host=_env("SMTP_HOST", ""),
         ksef_api_url=_env("KSEF_API_URL", ""),
         ksef_token=_env("KSEF_TOKEN", ""),

@@ -887,6 +887,7 @@ def _commit_catalog(
     shop_name: str | None,
     save_profile_name: str | None,
     encoding: str | None,
+    target_shop_id: int | None = None,
 ) -> dict:
     if mode == "new_shop":
         name = (shop_name or "Nowy sklep").strip()
@@ -894,6 +895,9 @@ def _commit_catalog(
         with db.transaction(conn):
             shop_id = db.create_shop(conn, code, name, "custom", f"Zaimportowano z {parsed.detected_system}")
             db.set_active_shop(conn, shop_id)
+    elif target_shop_id is not None:
+        db.get_shop(conn, target_shop_id)
+        shop_id = int(target_shop_id)
     else:
         shop_id = db.active_shop_id(conn)
 
@@ -965,6 +969,8 @@ def _commit_catalog(
                         pid,
                     ),
                 )
+                if supplier_id is not None:
+                    db._sync_primary_supplier_in_tx(conn, shop_id, pid, supplier_id, None, item["purchase_price"])
                 delta = round(item["stock_qty"] - old_stock, 3)
                 if abs(delta) > 1e-9:
                     db.log_movement(conn, shop_id, pid, delta, "Import katalogu", "import", None, stamp)
@@ -1002,6 +1008,8 @@ def _commit_catalog(
                 )
                 pid = cur.lastrowid
                 existing_map[item["sku"]] = (pid, item["stock_qty"])
+                if supplier_id is not None:
+                    db._sync_primary_supplier_in_tx(conn, shop_id, pid, supplier_id, None, item["purchase_price"])
                 if item["stock_qty"] > 0:
                     db.log_movement(conn, shop_id, pid, item["stock_qty"], "Import katalogu", "import", None, stamp)
                 imported += 1
@@ -1032,8 +1040,13 @@ def _commit_pos_sales(
     register_id: int | None,
     save_profile_name: str | None,
     encoding: str | None,
+    target_shop_id: int | None = None,
 ) -> dict:
-    shop_id = db.active_shop_id(conn)
+    if target_shop_id is not None:
+        db.get_shop(conn, target_shop_id)
+        shop_id = int(target_shop_id)
+    else:
+        shop_id = db.active_shop_id(conn)
     normalized, norm_warnings = _normalize_pos_rows(parsed.rows, mapping)
     warnings = list(parsed.warnings) + norm_warnings
     by_ean, by_plu, by_sku, by_name = _build_product_lookup(conn, shop_id)
@@ -1125,8 +1138,12 @@ def _commit_pos_sales(
     }
 
 
-def _commit_jpk_mag(conn: sqlite3.Connection, parsed: ParsedSource) -> dict:
-    shop_id = db.active_shop_id(conn)
+def _commit_jpk_mag(conn: sqlite3.Connection, parsed: ParsedSource, target_shop_id: int | None = None) -> dict:
+    if target_shop_id is not None:
+        db.get_shop(conn, target_shop_id)
+        shop_id = int(target_shop_id)
+    else:
+        shop_id = db.active_shop_id(conn)
     by_ean, by_plu, by_sku, by_name = _build_product_lookup(conn, shop_id)
     sup_rows = conn.execute("SELECT id, name FROM suppliers WHERE shop_id = ?", (shop_id,)).fetchall()
     sup_by_name = {fold(r["name"]): r["id"] for r in sup_rows}
@@ -1227,13 +1244,14 @@ def commit(
     register_id: int | None = None,
     save_profile_name: str | None = None,
     encoding: str | None = None,
+    shop_id: int | None = None,
 ) -> dict:
     parsed = parse_source(raw_text, filename=filename, delimiter=delimiter)
     kind = import_kind or parsed.import_kind
     if kind == "jpk_mag":
-        return _commit_jpk_mag(conn, parsed)
+        return _commit_jpk_mag(conn, parsed, target_shop_id=shop_id)
     if kind == "pos_sales":
         use_map = mapping or suggest_pos_mapping(parsed.headers)[0]
-        return _commit_pos_sales(conn, parsed, use_map, register_id, save_profile_name, encoding)
+        return _commit_pos_sales(conn, parsed, use_map, register_id, save_profile_name, encoding, target_shop_id=shop_id)
     use_map = mapping or suggest_catalog_mapping(parsed.headers, parsed.rows)[0]
-    return _commit_catalog(conn, parsed, use_map, mode, shop_name, save_profile_name, encoding)
+    return _commit_catalog(conn, parsed, use_map, mode, shop_name, save_profile_name, encoding, target_shop_id=shop_id)
