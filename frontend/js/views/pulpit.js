@@ -9,6 +9,7 @@ import { openOrderModal, openConfirmOrderReceiveModal, openSaleModal, openReceip
 const state = {
   showAllRefills: false,
   showRefillHelp: false,
+  expandedRefills: new Set(),
   selectedDay: ''
 };
 
@@ -20,6 +21,7 @@ export default {
   resetState() {
     state.showAllRefills = false;
     state.showRefillHelp = false;
+    state.expandedRefills.clear();
     state.selectedDay = '';
   },
 
@@ -213,58 +215,109 @@ export default {
       refillListWrap.replaceChildren(
         ...visible.map((r) => {
           const items = r.items || [];
+          const rowKey = `${r.shop_id || 0}:${r.supplier_id}`;
+          const isOpen = state.expandedRefills.has(rowKey);
           const zeroCount = items.filter((it) => Number(it.stock_qty) <= 0).length;
           const critCount = Number(r.critical_count) || 0;
           const sched = [r.delivery_days, r.cutoff_hour ? `do ${r.cutoff_hour}` : null].filter(Boolean).join(' · ');
           const contextParts = [
             `${fmt.num(r.items_count)} ${fmt.plural(r.items_count, 'pozycja', 'pozycje', 'pozycji')}`,
-            zeroCount > 0 ? `${zeroCount} na zerze` : (critCount > 0 ? `${critCount} pilne` : null)
+            zeroCount > 0 ? `${zeroCount} zero` : (critCount > 0 ? `${critCount} pilne` : null)
           ].filter(Boolean).join(' · ');
+          const chevron = h('span', { class: ['exp-chevron', isOpen && 'is-open'] }, icon('chevronRight', 14));
+
+          const previewEl = h(
+            'div',
+            { class: 'refill-expand', hidden: !isOpen },
+            items.length
+              ? h(
+                  'div',
+                  { class: 'refill-expand-list' },
+                  items.slice(0, 8).map((it) => {
+                    const orderQty = Number(it.qty ?? it.suggested_order_qty ?? 0);
+                    const unitPrice = Number(it.unit_price ?? it.purchase_price ?? 0);
+                    const lineVal = it.line_total_pln != null ? Number(it.line_total_pln) : orderQty * unitPrice;
+                    return h(
+                      'div',
+                      { class: 'refill-expand-item' },
+                      h('span', { class: 'refill-expand-name', title: it.name }, it.name),
+                      h(
+                        'span',
+                        { class: ['refill-expand-stock', 'num', Number(it.stock_qty) <= 0 && 'is-zero'] },
+                        `Stan: ${fmt.num(it.stock_qty)} ${it.unit || 'szt'}`
+                      ),
+                      h('span', { class: 'refill-expand-qty num' }, `+${fmt.num(orderQty)} ${it.unit || 'szt'}`),
+                      h('strong', { class: 'refill-expand-val num' }, fmt.money(lineVal))
+                    );
+                  }),
+                  items.length > 8 &&
+                    h('div', { class: 'section-meta', style: { paddingTop: '4px' } }, `+ jeszcze ${fmt.num(items.length - 8)} pozycji w zamówieniu`)
+                )
+              : h('span', { class: 'section-meta' }, 'Brak szczegółów pozycji')
+          );
 
           return h(
             'div',
-            { class: 'refill-row' },
-            supplierAvatar(r.supplier_name, r.supplier_id),
+            { class: 'refill-item' },
             h(
               'div',
-              { class: 'refill-row-main' },
+              {
+                class: 'refill-row',
+                onclick: (e) => {
+                  if (e.target.closest('button')) return;
+                  if (state.expandedRefills.has(rowKey)) state.expandedRefills.delete(rowKey);
+                  else state.expandedRefills.add(rowKey);
+                  const openNow = state.expandedRefills.has(rowKey);
+                  previewEl.hidden = !openNow;
+                  chevron.classList.toggle('is-open', openNow);
+                }
+              },
+              chevron,
+              supplierAvatar(r.supplier_name, r.supplier_id),
               h(
                 'div',
-                { class: 'refill-row-top' },
-                h('span', { class: 'refill-row-name' }, r.supplier_name),
-                shopTag(r.shop_name),
-                zeroCount > 0 || critCount > 0 ? statusBadge('out', contextParts) : statusBadge('low', contextParts)
+                { class: 'refill-row-main' },
+                h(
+                  'div',
+                  { class: 'refill-row-top' },
+                  shopTag(r.shop_name),
+                  h('span', { class: 'refill-row-name', title: r.supplier_name }, r.supplier_name),
+                  zeroCount > 0 || critCount > 0 ? statusBadge('out', contextParts) : statusBadge('low', contextParts)
+                ),
+                h(
+                  'div',
+                  { class: 'refill-row-sub' },
+                  sched && h('span', null, sched),
+                  r.rep_name && h('span', null, r.rep_name),
+                  Number(r.min_order_pln) > 0 &&
+                    h(
+                      'span',
+                      {
+                        class: r.below_min_order ? 'is-below' : null,
+                        title: 'Minimum logistyczne hurtowni'
+                      },
+                      r.below_min_order ? `poniżej min. ${fmt.moneyWhole(r.min_order_pln)}` : `min. ${fmt.moneyWhole(r.min_order_pln)}`
+                    )
+                )
               ),
               h(
                 'div',
-                { class: 'refill-row-sub' },
-                sched && h('span', null, sched),
-                r.rep_name && h('span', null, r.rep_name),
-                Number(r.min_order_pln) > 0 &&
-                  h(
-                    'span',
-                    {
-                      class: r.below_min_order ? 'is-below' : null,
-                      title: 'Minimum logistyczne hurtowni'
-                    },
-                    r.below_min_order ? `poniżej min. ${fmt.moneyWhole(r.min_order_pln)}` : `min. ${fmt.moneyWhole(r.min_order_pln)}`
-                  )
+                { class: 'refill-row-right' },
+                h('span', { class: 'refill-row-price num' }, fmt.money(r.total_pln)),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: 'btn btn-primary btn-sm',
+                    title: 'Utwórz zamówienie dla tego dostawcy z brakujących pozycji',
+                    onclick: () => openOrderModal({ supplierId: r.supplier_id, shopId: r.shop_id, prefillItems: items, fromRefill: true, refillMeta: r })
+                  },
+                  icon('clipboard', 13),
+                  'Zamów'
+                )
               )
             ),
-            h(
-              'div',
-              { class: 'refill-row-right' },
-              h('span', { class: 'refill-row-price num' }, fmt.money(r.total_pln)),
-              h(
-                'button',
-                {
-                  type: 'button',
-                  class: 'btn btn-primary btn-sm',
-                  onclick: () => openOrderModal({ supplierId: r.supplier_id, shopId: r.shop_id, prefillItems: items, fromRefill: true, refillMeta: r })
-                },
-                'Otwórz szkic'
-              )
-            )
+            previewEl
           );
         })
       );
@@ -306,8 +359,8 @@ export default {
         h(
           'div',
           { style: { minWidth: '0' } },
-          h('h2', { class: 'section-title' }, icon('truck', 17), 'Sugerowane uzupełnienia'),
-          h('div', { class: 'section-meta' }, 'Na podstawie braków i sprzedaży z 7 dni')
+          h('h2', { class: 'section-title' }, icon('truck', 17), 'Braki do zamówienia'),
+          h('div', { class: 'section-meta' }, 'Kliknij dostawcę, żeby podejrzeć brakujące produkty')
         ),
         h(
           'div',

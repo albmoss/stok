@@ -3343,6 +3343,8 @@ export async function openSaleModal({ registers = null, prefill = null } = {}) {
     registerId: registers[0]?.id || '',
     cashierName: 'Kasjer 1',
     paymentMethod: prefill?.payment_method && PAYMENT[prefill.payment_method] ? prefill.payment_method : 'card',
+    receiptFormat: 'paper',
+    eparagonKid: '',
     items: scanRawItems
       .filter((it) => it.product_id)
       .map((it) => {
@@ -3365,6 +3367,50 @@ export async function openSaleModal({ registers = null, prefill = null } = {}) {
   const linesWrap = h('div', { class: 'line-items' });
   const totalWrap = h('div', { class: 'summary-strip' });
   const payWrap = h('div', { class: 'chip-group' });
+  const formatWrap = h('div', { class: 'chip-group' });
+  const kidInput = h('input', {
+    type: 'text',
+    class: 'input',
+    placeholder: 'Kod KID z aplikacji e-Paragony MF (opcjonalnie)',
+    value: state.eparagonKid,
+    oninput: (e) => { state.eparagonKid = e.target.value; }
+  });
+  const kidWrap = h('div', { hidden: true }, field('Kod KID (HUB Paragonowy MF)', kidInput));
+
+  function renderFormat() {
+    formatWrap.replaceChildren(
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'chip chip-xs',
+          'aria-pressed': String(state.receiptFormat === 'paper'),
+          onclick: () => {
+            state.receiptFormat = 'paper';
+            kidWrap.hidden = true;
+            renderFormat();
+          }
+        },
+        icon('receipt', 13),
+        'Papierowy'
+      ),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'chip chip-xs',
+          'aria-pressed': String(state.receiptFormat === 'e_paragon'),
+          onclick: () => {
+            state.receiptFormat = 'e_paragon';
+            kidWrap.hidden = false;
+            renderFormat();
+          }
+        },
+        icon('phone', 13),
+        'e-Paragon (HUB MF)'
+      )
+    );
+  }
 
   function renderPay() {
     payWrap.replaceChildren(
@@ -3469,6 +3515,8 @@ export async function openSaleModal({ registers = null, prefill = null } = {}) {
         payment_method: state.paymentMethod,
         register_id: state.registerId ? Number(state.registerId) : null,
         cashier_name: state.cashierName.trim() || undefined,
+        receipt_format: state.receiptFormat,
+        eparagon_kid: state.receiptFormat === 'e_paragon' ? state.eparagonKid.trim() : '',
         items: valid.map((i) => ({ product_id: i.product_id, qty: toNum(i.qty), unit_price: toNum(i.unit_price) }))
       });
       close();
@@ -3480,6 +3528,7 @@ export async function openSaleModal({ registers = null, prefill = null } = {}) {
   }
 
   renderPay();
+  renderFormat();
   renderLines();
 
   let closeModal = null;
@@ -3507,6 +3556,8 @@ export async function openSaleModal({ registers = null, prefill = null } = {}) {
         field('Kasjer', h('input', { type: 'text', class: 'input', value: state.cashierName, oninput: (e) => { state.cashierName = e.target.value; } }))
       ),
       field('Płatność', payWrap),
+      field('Forma paragonu', formatWrap),
+      kidWrap,
       picker.el,
       linesWrap,
       totalWrap
@@ -3817,6 +3868,11 @@ export async function openSupplierOrRepModal() {
     nip: '',
     email: '',
     phone: '',
+    address: '',
+    bank_account: '',
+    vat_status: '',
+    vat_checked_at: '',
+    vat_request_id: '',
     lead_time_days: 2,
     delivery_days: 'Wt, Pt',
     cutoff_hour: '14:00',
@@ -3824,6 +3880,7 @@ export async function openSupplierOrRepModal() {
     payment_terms_days: 14,
     notes: ''
   };
+  let vatBusy = false;
   const rep = {
     supplier_id: suppliers[0]?.id || '',
     full_name: '',
@@ -3851,15 +3908,70 @@ export async function openSupplierOrRepModal() {
         multiple: true,
         onChange: (val) => { sup.delivery_days = val; }
       });
+
+      async function lookupNipFromMf() {
+        const clean = sup.nip.replace(/\D+/g, '');
+        if (clean.length !== 10 || vatBusy) {
+          if (clean.length !== 10) toast('Wpisz 10-cyfrowy NIP', 'crit');
+          return;
+        }
+        vatBusy = true;
+        paint();
+        try {
+          const res = await api.get(`/vat/nip/${clean}`);
+          if (res?.ok && res?.found) {
+            if (res.name) sup.name = res.name;
+            if (res.address) sup.address = res.address;
+            if (Array.isArray(res.account_numbers) && res.account_numbers.length) sup.bank_account = res.account_numbers[0];
+            sup.vat_status = res.status_vat || '';
+            sup.vat_checked_at = res.request_date_time || res.checked_date || '';
+            sup.vat_request_id = res.request_id || '';
+            toast(`Pobrano z Białej Listy MF (${sup.vat_status || 'OK'})`, 'ok');
+          } else {
+            toast(res?.error || 'Nie znaleziono NIP w Wykazie Podatników VAT', 'crit');
+          }
+        } catch (err) {
+          toastError(err);
+        } finally {
+          vatBusy = false;
+          paint();
+        }
+      }
+
+      const nipRow = h(
+        'div',
+        { class: 'inline-action-row' },
+        h('input', { type: 'text', class: 'input', placeholder: '10 cyfr', value: sup.nip, oninput: (e) => { sup.nip = e.target.value; } }),
+        h(
+          'button',
+          { type: 'button', class: 'btn btn-soft btn-sm', disabled: vatBusy, onclick: lookupNipFromMf },
+          icon('search', 13),
+          vatBusy ? 'Szukam...' : 'Pobierz z MF'
+        )
+      );
+
       formSlot.replaceChildren(
         h(
           'div',
           { class: 'form-grid' },
           shopPickerField(sup.shop_id, (id) => { sup.shop_id = id; }),
+          field('NIP (auto-uzupełnianie z Białej Listy MF)', nipRow, true),
+          sup.vat_status &&
+            h(
+              'div',
+              { class: 'field full' },
+              h(
+                'div',
+                { class: 'chip-group' },
+                badge(`VAT: ${sup.vat_status}`, sup.vat_status === 'Czynny' ? 'ok' : 'warn', sup.vat_status === 'Czynny' ? 'check' : 'alertTriangle'),
+                sup.vat_request_id && badge(`ID MF: ${sup.vat_request_id}`, 'neutral')
+              )
+            ),
           field('Nazwa dostawcy', h('input', { type: 'text', class: 'input', value: sup.name, oninput: (e) => { sup.name = e.target.value; } }), true),
-          field('NIP', h('input', { type: 'text', class: 'input', value: sup.nip, oninput: (e) => { sup.nip = e.target.value; } })),
           field('Telefon', h('input', { type: 'text', class: 'input', value: sup.phone, oninput: (e) => { sup.phone = e.target.value; } })),
           field('E-mail', h('input', { type: 'email', class: 'input', value: sup.email, oninput: (e) => { sup.email = e.target.value; } })),
+          field('Numer konta bankowego', h('input', { type: 'text', class: 'input', placeholder: '26 cyfr (z Białej Listy)', value: sup.bank_account, oninput: (e) => { sup.bank_account = e.target.value; } }), true),
+          field('Adres', h('input', { type: 'text', class: 'input', value: sup.address, oninput: (e) => { sup.address = e.target.value; } }), true),
           field('Godzina graniczna', h('input', { type: 'text', class: 'input', value: sup.cutoff_hour, oninput: (e) => { sup.cutoff_hour = e.target.value; } })),
           field('Dni dostaw', daysPicker.el, true),
           field('Czas dostawy (dni)', h('input', { type: 'number', class: 'input', min: '0', value: String(sup.lead_time_days), oninput: (e) => { sup.lead_time_days = e.target.value; } })),
@@ -3909,6 +4021,11 @@ export async function openSupplierOrRepModal() {
           nip: sup.nip.trim(),
           email: sup.email.trim(),
           phone: sup.phone.trim(),
+          address: sup.address.trim(),
+          bank_account: sup.bank_account.trim(),
+          vat_status: sup.vat_status.trim(),
+          vat_checked_at: sup.vat_checked_at.trim(),
+          vat_request_id: sup.vat_request_id.trim(),
           lead_time_days: Math.max(0, Math.round(toNum(sup.lead_time_days))),
           delivery_days: sup.delivery_days.trim(),
           cutoff_hour: sup.cutoff_hour.trim(),
@@ -4430,4 +4547,639 @@ export async function openInvoiceModal({ suppliers = null, defaultType = 'purcha
     )
   });
   closeModal = close;
+}
+
+export function openAccountingExportModal() {
+  const now = new Date();
+  const firstOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  const prevStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const prevEnd = new Date(now.getFullYear(), now.getMonth(), 0);
+  const last30 = addDays(-29);
+
+  const range = {
+    from: isoDate(last30),
+    to: isoDate(now)
+  };
+
+  const summarySlot = h('div');
+  const fromInput = h('input', {
+    type: 'date',
+    class: 'input',
+    value: range.from,
+    onchange: (e) => { range.from = e.target.value; loadSummary(); }
+  });
+  const toInput = h('input', {
+    type: 'date',
+    class: 'input',
+    value: range.to,
+    onchange: (e) => { range.to = e.target.value; loadSummary(); }
+  });
+
+  function setPreset(a, b) {
+    range.from = isoDate(a);
+    range.to = isoDate(b);
+    fromInput.value = range.from;
+    toInput.value = range.to;
+    loadSummary();
+  }
+
+  function downloadUrl(fmtKey) {
+    return `/api/accounting/export?format=${encodeURIComponent(fmtKey)}&date_from=${encodeURIComponent(range.from)}&date_to=${encodeURIComponent(range.to)}`;
+  }
+
+  async function loadSummary() {
+    summarySlot.replaceChildren(loadingState('Liczenie zestawienia...'));
+    try {
+      const s = await api.get(`/accounting/summary?date_from=${encodeURIComponent(range.from)}&date_to=${encodeURIComponent(range.to)}`);
+      const p = s?.purchases || {};
+      const f = s?.sales_invoices || {};
+      const pos = s?.pos_receipts || {};
+      const pz = s?.pz_documents || {};
+      summarySlot.replaceChildren(
+        h(
+          'div',
+          { class: 'day-drawer-metrics' },
+          h(
+            'div',
+            { class: 'day-metric' },
+            h('span', { class: 'day-metric-label' }, `Faktury zakupu (${fmt.num(p.count || 0)})`),
+            h('strong', { class: 'day-metric-val num' }, fmt.money(p.gross || 0)),
+            h('span', { class: 'prod-sub' }, `VAT ${fmt.money(p.vat || 0)}`)
+          ),
+          h(
+            'div',
+            { class: 'day-metric' },
+            h('span', { class: 'day-metric-label' }, `Sprzedaż FS + POS`),
+            h('strong', { class: 'day-metric-val num' }, fmt.money((f.gross || 0) + (pos.total_gross || 0))),
+            h('span', { class: 'prod-sub' }, `${fmt.num(pos.count || 0)} par. (e-Paragony: ${fmt.num(pos.eparagon_count || 0)})`)
+          ),
+          h(
+            'div',
+            { class: 'day-metric' },
+            h('span', { class: 'day-metric-label' }, 'Magazyn (PZ)'),
+            h('strong', { class: 'day-metric-val num' }, `${fmt.num(pz.count || 0)} dok.`),
+            h('span', { class: 'prod-sub' }, fmt.money(pz.total_pln || 0))
+          )
+        )
+      );
+    } catch (err) {
+      summarySlot.replaceChildren(h('div', { class: 'section-meta' }, err?.message || 'Nie udało się pobrać podsumowania'));
+    }
+  }
+
+  const { close } = openModal({
+    title: 'Eksport dla księgowości',
+    body: h(
+      'div',
+      { class: 'view', style: { gap: '14px' } },
+      h(
+        'div',
+        { class: 'chip-group' },
+        h('button', { type: 'button', class: 'chip chip-xs', onclick: () => setPreset(firstOfMonth, now) }, 'Bieżący miesiąc'),
+        h('button', { type: 'button', class: 'chip chip-xs', onclick: () => setPreset(prevStart, prevEnd) }, 'Poprzedni miesiąc'),
+        h('button', { type: 'button', class: 'chip chip-xs', onclick: () => setPreset(last30, now) }, 'Ostatnie 30 dni')
+      ),
+      h('div', { class: 'form-grid' }, field('Od dnia', fromInput), field('Do dnia', toInput)),
+      summarySlot,
+      h(
+        'div',
+        { class: 'chip-group' },
+        h('a', { class: 'btn btn-primary btn-sm', href: downloadUrl('zip'), onclick: (e) => { e.currentTarget.href = downloadUrl('zip'); } }, icon('upload', 14), 'Pełna paczka (ZIP)'),
+        h('a', { class: 'btn btn-soft btn-sm', href: downloadUrl('jpk_mag'), onclick: (e) => { e.currentTarget.href = downloadUrl('jpk_mag'); } }, icon('fileText', 13), 'JPK_MAG (XML)'),
+        h('a', { class: 'btn btn-sm', href: downloadUrl('vat_csv'), onclick: (e) => { e.currentTarget.href = downloadUrl('vat_csv'); } }, 'Rejestr VAT (CSV)'),
+        h('a', { class: 'btn btn-sm', href: downloadUrl('sales_csv'), onclick: (e) => { e.currentTarget.href = downloadUrl('sales_csv'); } }, 'Raport kasowy (CSV)')
+      )
+    ),
+    footer: h('div', { class: 'modal-foot-right' }, h('button', { type: 'button', class: 'btn', onclick: () => close() }, 'Zamknij'))
+  });
+
+  loadSummary();
+}
+
+export function openKsefSendResultModal(res) {
+  const qr = res?.qr || null;
+  const qrBox = qr?.qr_svg ? h('div', { class: 'ksef-qr-box' }) : null;
+  if (qrBox && qr?.qr_svg) {
+    qrBox.innerHTML = qr.qr_svg;
+  }
+  const { close } = openModal({
+    title: res?.mode === 'offline24' ? 'Faktura w trybie offline24 (KSeF)' : 'Wysyłka do KSeF 2.0',
+    small: true,
+    body: h(
+      'div',
+      { class: 'view', style: { gap: '12px' } },
+      h(
+        'div',
+        { class: 'chip-group' },
+        badge(res?.mode === 'offline24' ? 'Tryb offline24' : (res?.ok ? 'Wysłano do KSeF' : 'Wymaga konfiguracji'), res?.ok ? 'ok' : 'warn'),
+        qr?.submit_deadline && badge(`Dosłać do: ${fmt.date(qr.submit_deadline)}`, 'accent')
+      ),
+      res?.error && h('div', { class: 'section-meta' }, res.error),
+      qrBox,
+      qr?.verification_url &&
+        h(
+          'div',
+          { class: 'ksef-qr-meta' },
+          h('span', { class: 'prod-sub' }, 'Link weryfikacyjny (KOD I):'),
+          h('code', { class: 'system-code' }, qr.verification_url)
+        ),
+      res?.invoice?.id &&
+        h(
+          'a',
+          { class: 'btn btn-soft btn-sm', href: `/api/invoices/${res.invoice.id}/fa3-xml` },
+          icon('fileText', 13),
+          'Pobierz plik FA(3) XML'
+        )
+    ),
+    footer: h('div', { class: 'modal-foot-right' }, h('button', { type: 'button', class: 'btn btn-primary', onclick: () => close() }, 'Gotowe'))
+  });
+}
+
+export async function openKsefModal() {
+  const statusSlot = h('div');
+  const resultSlot = h('div');
+  let status = null;
+  let busy = false;
+
+  const fileInput = h('input', {
+    type: 'file',
+    accept: '.xml',
+    hidden: true,
+    onchange: async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      fileInput.value = '';
+      busy = true;
+      paint();
+      try {
+        const fd = new FormData();
+        fd.append('file', f);
+        fd.append('doc_type', 'purchase');
+        const res = await api.postForm('/ksef/import-xml', fd);
+        emit('data-changed');
+        const msg = res?.duplicate
+          ? 'Ta faktura KSeF jest już w bazie'
+          : `Zaimportowano fakturę FA(3) (${res?.matched_items || 0}/${res?.total_items || 0} dopasowanych pozycji)`;
+        toast(msg, 'ok');
+        resultSlot.replaceChildren(
+          h(
+            'div',
+            { class: 'summary-strip' },
+            h('span', null, `${res?.invoice?.doc_number || ''} · ${res?.invoice?.counterparty || ''}`),
+            res?.invoice &&
+              !res.invoice.linked_receipt_id &&
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn btn-primary btn-sm',
+                  onclick: () => {
+                    close();
+                    openConfirmInvoiceReceiveModal(res.invoice);
+                  }
+                },
+                icon('inbox', 13),
+                'Przyjmij PZ'
+              )
+          )
+        );
+      } catch (err) {
+        toastError(err);
+      } finally {
+        busy = false;
+        paint();
+      }
+    }
+  });
+
+  async function importSample() {
+    if (busy) return;
+    busy = true;
+    paint();
+    try {
+      const res = await api.post('/ksef/import-sample', {});
+      emit('data-changed');
+      toast(
+        res?.duplicate
+          ? 'Przykładowa faktura FA(3) jest już na liście'
+          : `Wczytano FA(3): dopasowano ${res?.matched_items || 0}/${res?.total_items || 0} pozycji`,
+        'ok'
+      );
+      resultSlot.replaceChildren(
+        h(
+          'div',
+          { class: 'summary-strip' },
+          h('span', null, `${res?.invoice?.doc_number || ''} · ${res?.invoice?.counterparty || ''} (${fmt.money(res?.invoice?.total_gross || 0)})`),
+          res?.invoice &&
+            !res.invoice.linked_receipt_id &&
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'btn btn-primary btn-sm',
+                onclick: () => {
+                  close();
+                  openConfirmInvoiceReceiveModal(res.invoice);
+                }
+              },
+              icon('inbox', 13),
+              'Przyjmij PZ'
+            )
+        )
+      );
+    } catch (err) {
+      toastError(err);
+    } finally {
+      busy = false;
+      paint();
+    }
+  }
+
+  async function syncLive() {
+    if (busy) return;
+    busy = true;
+    paint();
+    try {
+      const res = await api.post('/ksef/sync', { days: 30 });
+      if (res?.ok) {
+        emit('data-changed');
+        toast(`KSeF: pobrano ${res.imported || 0} nowych faktur`, 'ok');
+      } else {
+        toast(res?.error || 'Skonfiguruj NIP i token KSeF w Ustawieniach', 'crit');
+      }
+    } catch (err) {
+      toastError(err);
+    } finally {
+      busy = false;
+      paint();
+    }
+  }
+
+  function paint() {
+    statusSlot.replaceChildren(
+      h(
+        'div',
+        { class: 'summary-strip' },
+        h(
+          'div',
+          { class: 'chip-group' },
+          badge(`Środowisko: ${(status?.env || 'test').toUpperCase()}`, 'accent'),
+          status?.configured
+            ? badge(`Token: ${status.masked_token || 'aktywny'}`, 'ok', 'check')
+            : badge('Tryb bez tokena (pliki FA(3))', 'neutral')
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-ghost btn-sm',
+            onclick: () => {
+              close();
+              openSettingsModal();
+            }
+          },
+          icon('settings', 13),
+          'Konfiguracja KSeF'
+        )
+      )
+    );
+  }
+
+  const { close } = openModal({
+    title: 'KSeF 2.0 (e-Faktury FA(3))',
+    body: h(
+      'div',
+      { class: 'view', style: { gap: '14px' } },
+      statusSlot,
+      h(
+        'div',
+        { class: 'hub-grid' },
+        h(
+          'button',
+          { type: 'button', class: 'hub-tile', disabled: busy, onclick: syncLive },
+          h('span', { class: 'hub-icon page-icon-accent' }, icon('refresh', 18)),
+          h('span', { class: 'hub-text' }, h('span', { class: 'hub-title' }, 'Pobierz z KSeF (live)'), h('span', { class: 'hub-hint' }, 'Synchronizacja faktur zakupu po tokenie MF'))
+        ),
+        h(
+          'button',
+          { type: 'button', class: 'hub-tile', disabled: busy, onclick: () => fileInput.click() },
+          h('span', { class: 'hub-icon page-icon-ok' }, icon('upload', 18)),
+          h('span', { class: 'hub-text' }, h('span', { class: 'hub-title' }, 'Wczytaj XML FA(3)'), h('span', { class: 'hub-hint' }, 'Import faktury XML i szybkie przyjęcie PZ'))
+        )
+      ),
+      h(
+        'div',
+        { class: 'chip-group' },
+        h('button', { type: 'button', class: 'btn btn-soft btn-sm', disabled: busy, onclick: importSample }, icon('fileText', 13), 'Wczytaj przykładową fakturę FA(3)')
+      ),
+      fileInput,
+      resultSlot
+    ),
+    footer: h('div', { class: 'modal-foot-right' }, h('button', { type: 'button', class: 'btn', onclick: () => close() }, 'Zamknij'))
+  });
+
+  paint();
+  try {
+    status = await api.get('/ksef/status');
+    paint();
+  } catch {}
+}
+
+export async function openRegisterConnectModal(reg) {
+  const f = {
+    name: reg.name || '',
+    model: reg.model || '',
+    protocol: reg.protocol || 'Posnet',
+    connection_type: reg.connection_type || 'lan_tcp',
+    endpoint: reg.endpoint || '',
+    watch_folder: reg.watch_folder || '',
+    baud_rate: Number(reg.baud_rate) || 9600,
+    webhook_token: reg.webhook_token || ''
+  };
+  let ports = [];
+  let testOut = null;
+  let busy = false;
+
+  const modeSlot = h('div');
+  const fieldsSlot = h('div');
+  const statusSlot = h('div');
+
+  const MODES = [
+    { id: 'lan_tcp', label: 'Sieć LAN (IP:port)' },
+    { id: 'serial_com', label: 'Kabel USB / COM' },
+    { id: 'folder_watch', label: 'Folder wymiany (PC-Market / Kasiarz)' },
+    { id: 'webhook', label: 'Webhook REST (POS)' }
+  ];
+
+  async function detectPorts() {
+    try {
+      const res = await api.get('/pos/serial-ports');
+      ports = res?.ports || [];
+      if (ports.length && !f.endpoint) f.endpoint = ports[0].port;
+      paintFields();
+      toast(ports.length ? `Wykryto porty: ${ports.map((p) => p.port).join(', ')}` : 'Nie wykryto podłączonych portów COM');
+    } catch (err) {
+      toastError(err);
+    }
+  }
+
+  async function saveConfig({ silent = false } = {}) {
+    const res = await api.put(`/pos/registers/${reg.id}`, {
+      name: f.name.trim() || reg.name,
+      model: f.model.trim(),
+      protocol: f.protocol.trim(),
+      connection_type: f.connection_type,
+      endpoint: f.endpoint.trim(),
+      watch_folder: f.watch_folder.trim(),
+      baud_rate: Number(f.baud_rate) || 9600
+    });
+    if (res?.item) {
+      f.webhook_token = res.item.webhook_token || f.webhook_token;
+    }
+    emit('data-changed');
+    if (!silent) toast('Zapisano ustawienia kasy', 'ok');
+    return res?.item;
+  }
+
+  async function runTest() {
+    if (busy) return;
+    busy = true;
+    paintStatus();
+    try {
+      await saveConfig({ silent: true });
+      testOut = await api.post(`/pos/registers/${reg.id}/test`, {});
+      emit('data-changed');
+    } catch (err) {
+      testOut = { ok: false, message: err?.message || 'Błąd testu połączenia' };
+    } finally {
+      busy = false;
+      paintStatus();
+    }
+  }
+
+  async function pollNow() {
+    if (busy) return;
+    busy = true;
+    paintStatus();
+    try {
+      await saveConfig({ silent: true });
+      const res = await api.post(`/pos/registers/${reg.id}/poll-folder`, {});
+      emit('data-changed');
+      testOut = {
+        ok: !(res?.errors?.length),
+        message: `Przetworzono plików: ${res?.processed_files || 0}, wczytano paragonów: ${res?.receipts_imported || 0}`
+      };
+    } catch (err) {
+      testOut = { ok: false, message: err?.message || 'Błąd skanowania folderu' };
+    } finally {
+      busy = false;
+      paintStatus();
+    }
+  }
+
+  async function sendTestReceipt() {
+    if (busy) return;
+    busy = true;
+    paintStatus();
+    try {
+      const pRes = await api.get('/products?sort=stock_desc&page_size=1');
+      const prod = pRes?.items?.[0];
+      if (!prod) {
+        toast('Brak produktów w sklepie do testowego paragonu', 'crit');
+        return;
+      }
+      const res = await api.post(`/pos/registers/${reg.id}/webhook`, {
+        payment_method: 'blik',
+        receipt_format: 'e_paragon',
+        eparagon_kid: 'KID-TEST-01',
+        cashier_name: 'Test kasy',
+        items: [{ sku: prod.sku, qty: 1, unit_price: prod.sell_price }]
+      });
+      emit('data-changed');
+      testOut = { ok: true, message: `Odebrano testowy e-Paragon (${prod.name}, -1 ${prod.unit || 'szt'})` };
+      toast('Odebrano testowy e-Paragon z kasy', 'ok');
+    } catch (err) {
+      testOut = { ok: false, message: err?.message || 'Nie udało się wysłać paragonu' };
+    } finally {
+      busy = false;
+      paintStatus();
+    }
+  }
+
+  function paintModes() {
+    modeSlot.replaceChildren(
+      h(
+        'div',
+        { class: 'chip-group' },
+        MODES.map((m) =>
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'chip chip-xs',
+              'aria-pressed': String(f.connection_type === m.id),
+              onclick: () => {
+                f.connection_type = m.id;
+                testOut = null;
+                paintModes();
+                paintFields();
+                paintStatus();
+              }
+            },
+            m.label
+          )
+        )
+      )
+    );
+  }
+
+  function paintFields() {
+    const common = h(
+      'div',
+      { class: 'form-grid' },
+      field('Model kasy', h('input', { type: 'text', class: 'input', value: f.model, oninput: (e) => { f.model = e.target.value; } })),
+      field(
+        'Protokół',
+        h(
+          'select',
+          { class: 'select', onchange: (e) => { f.protocol = e.target.value; } },
+          ['Posnet', 'Novitus XML', 'Elzab STX', 'PC-POS / CSV'].map((p) => h('option', { value: p, selected: f.protocol === p }, p))
+        )
+      )
+    );
+
+    let modeSpecific = null;
+    if (f.connection_type === 'lan_tcp') {
+      modeSpecific = field(
+        'Adres IP i port kasy w sieci sklepu',
+        h('input', {
+          type: 'text',
+          class: 'input',
+          placeholder: 'np. 192.168.1.50:6001 (Posnet) lub :2001 (Novitus)',
+          value: f.endpoint,
+          oninput: (e) => { f.endpoint = e.target.value; }
+        }),
+        true
+      );
+    } else if (f.connection_type === 'serial_com') {
+      modeSpecific = h(
+        'div',
+        { class: 'form-grid' },
+        field(
+          'Port COM / USB',
+          h(
+            'div',
+            { class: 'inline-action-row' },
+            h('input', {
+              type: 'text',
+              class: 'input',
+              placeholder: 'np. COM3',
+              value: f.endpoint,
+              oninput: (e) => { f.endpoint = e.target.value; }
+            }),
+            h('button', { type: 'button', class: 'btn btn-soft btn-sm', onclick: detectPorts }, icon('refresh', 13), 'Wykryj COM')
+          )
+        ),
+        field(
+          'Prędkość (Baudrate)',
+          h(
+            'select',
+            { class: 'select', onchange: (e) => { f.baud_rate = Number(e.target.value); } },
+            [9600, 19200, 38400, 57600, 115200].map((b) => h('option', { value: String(b), selected: f.baud_rate === b }, `${b} bps`))
+          )
+        )
+      );
+    } else if (f.connection_type === 'folder_watch') {
+      modeSpecific = field(
+        'Folder z eksportami sprzedaży (PC-Market / Kasiarz GT / SCServer)',
+        h('input', {
+          type: 'text',
+          class: 'input',
+          placeholder: 'np. C:\\Sklep\\EksportKasy',
+          value: f.watch_folder,
+          oninput: (e) => { f.watch_folder = e.target.value; }
+        }),
+        true
+      );
+    } else {
+      const hookUrl = `${window.location.origin}/api/pos/registers/${reg.id}/webhook`;
+      modeSpecific = h(
+        'div',
+        { class: 'view', style: { gap: '8px' } },
+        field('Adres Webhook (POST JSON)', h('code', { class: 'system-code' }, hookUrl)),
+        field('Nagłówek X-POS-Token', h('code', { class: 'system-code' }, f.webhook_token || 'Wygeneruje się po zapisie'))
+      );
+    }
+
+    fieldsSlot.replaceChildren(h('div', { class: 'view', style: { gap: '12px' } }, common, modeSpecific));
+  }
+
+  function paintStatus() {
+    statusSlot.replaceChildren(
+      h(
+        'div',
+        { class: 'chip-group' },
+        h('button', { type: 'button', class: 'btn btn-soft btn-sm', disabled: busy, onclick: runTest }, icon('zap', 13), busy ? 'Sprawdzam...' : 'Testuj połączenie'),
+        f.connection_type === 'folder_watch' &&
+          h('button', { type: 'button', class: 'btn btn-sm', disabled: busy, onclick: pollNow }, icon('refresh', 13), 'Skanuj folder teraz'),
+        h('button', { type: 'button', class: 'btn btn-sm', disabled: busy, onclick: sendTestReceipt }, icon('receipt', 13), 'Wyślij testowy e-Paragon')
+      ),
+      testOut &&
+        h(
+          'div',
+          { class: 'summary-strip', style: { marginTop: '8px' } },
+          h('span', { class: ['test-feedback', testOut.ok ? 'tone-ok' : 'tone-crit'] }, icon(testOut.ok ? 'check' : 'alertCircle', 13), testOut.message || '')
+        )
+    );
+  }
+
+  paintModes();
+  paintFields();
+  paintStatus();
+
+  const { close } = openModal({
+    title: `Połączenie kasy: ${reg.name} (${reg.code})`,
+    wide: true,
+    body: h(
+      'div',
+      { class: 'view', style: { gap: '14px' } },
+      modeSlot,
+      fieldsSlot,
+      statusSlot,
+      h(
+        'div',
+        { class: 'summary-strip' },
+        h('span', { class: 'section-meta' }, 'Wyślij kartotekę towarów (PLU + PTU A/B/C/D) na kasę:'),
+        h(
+          'div',
+          { class: 'chip-group' },
+          h('a', { class: 'btn btn-sm', href: `/api/pos/plu-export?format=posnet_csv&shop_id=${reg.shop_id}` }, 'Posnet CSV'),
+          h('a', { class: 'btn btn-sm', href: `/api/pos/plu-export?format=novitus_xml&shop_id=${reg.shop_id}` }, 'Novitus XML'),
+          h('a', { class: 'btn btn-sm', href: `/api/pos/plu-export?format=subiekt_kasiarz_csv&shop_id=${reg.shop_id}` }, 'Kasiarz GT')
+        )
+      )
+    ),
+    footer: h(
+      'div',
+      { class: 'modal-foot-right' },
+      h('button', { type: 'button', class: 'btn', onclick: () => close() }, 'Zamknij'),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'btn btn-primary',
+          onclick: async () => {
+            try {
+              await saveConfig();
+              close();
+            } catch (err) {
+              toastError(err);
+            }
+          }
+        },
+        icon('check', 14),
+        'Zapisz połączenie'
+      )
+    )
+  });
 }

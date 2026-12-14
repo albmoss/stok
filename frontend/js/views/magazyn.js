@@ -581,9 +581,9 @@ export default {
                       'div',
                       { class: 'prod-name-row' },
                       shopTag(p.shop_name),
-                      h('span', { class: 'prod-name' }, p.name)
+                      h('span', { class: 'prod-name prod-name-clip', title: p.name }, p.name)
                     ),
-                    subParts.length > 0 && h('span', { class: 'prod-sub' }, subParts.join(' · '))
+                    subParts.length > 0 && h('span', { class: 'prod-sub prod-sub-clip', title: subParts.join(' · ') }, subParts.join(' · '))
                   )
                 ),
                 h(
@@ -612,17 +612,17 @@ export default {
                     h(
                       'div',
                       { class: 'sup-cell-row' },
-                      h('span', { class: 'prod-name', style: { fontWeight: '500' } }, p.supplier_name || '-'),
+                      h('span', { class: 'sup-cell-name', title: p.supplier_name || '' }, p.supplier_name || '-'),
                       extraSupCount > 0 &&
                         h(
                           'button',
                           {
                             type: 'button',
                             class: 'sup-more-pill',
-                            title: 'Pokaż wszystkich dostawców tego produktu',
+                            title: `Pokaż wszystkich dostawców (+${extraSupCount})`,
                             onclick: () => openProductSuppliersModal(p, suppliers)
                           },
-                          `+${extraSupCount} ${fmt.plural(extraSupCount, 'dostawca', 'dostawców', 'dostawców')}`
+                          `+${extraSupCount}`
                         )
                     ),
                     p.sales_rep_name && h('span', { class: 'prod-sub' }, p.sales_rep_name)

@@ -49,6 +49,8 @@ def shop_dict(conn: sqlite3.Connection, shop_id: int) -> dict:
         "name": row["name"],
         "kind": row["kind"],
         "description": row["description"],
+        "nip": row["nip"],
+        "ksef_env": row["ksef_env"],
         "product_count": int(counts["total"] or 0),
         "low_stock_count": int(counts["low_cnt"] or 0),
         "uncategorized_count": int(counts["uncat_cnt"] or 0),
@@ -692,7 +694,10 @@ def list_registers(conn: sqlite3.Connection, shop_ids: int | list[int]) -> dict:
     today_str = db.today().isoformat()
     ph, sids = db.in_clause(db.normalize_shop_ids(shop_ids))
     rows = conn.execute(
-        f"SELECT r.id, r.shop_id, sh.name AS shop_name, r.code, r.name, r.model, r.protocol, r.last_sync_at, r.status, "
+        f"SELECT r.id, r.shop_id, sh.name AS shop_name, r.code, r.name, r.model, r.protocol, "
+        f"COALESCE(r.connection_type, 'lan_tcp') AS connection_type, COALESCE(r.endpoint, '') AS endpoint, "
+        f"COALESCE(r.watch_folder, '') AS watch_folder, COALESCE(r.webhook_token, '') AS webhook_token, "
+        f"COALESCE(r.baud_rate, 9600) AS baud_rate, r.last_sync_at, r.status, "
         f"(SELECT COUNT(*) FROM sales s WHERE s.register_id = r.id AND s.sold_at >= ?) AS today_receipts, "
         f"(SELECT COALESCE(SUM(si.qty * si.unit_price), 0) FROM sales s JOIN sale_items si ON si.sale_id = s.id "
         f" WHERE s.register_id = r.id AND s.sold_at >= ?) AS today_total_pln "
@@ -709,6 +714,11 @@ def list_registers(conn: sqlite3.Connection, shop_ids: int | list[int]) -> dict:
                 "name": r["name"],
                 "model": r["model"],
                 "protocol": r["protocol"],
+                "connection_type": r["connection_type"],
+                "endpoint": r["endpoint"],
+                "watch_folder": r["watch_folder"],
+                "webhook_token": r["webhook_token"],
+                "baud_rate": int(r["baud_rate"] or 9600),
                 "last_sync_at": r["last_sync_at"],
                 "today_receipts": int(r["today_receipts"] or 0),
                 "today_total_pln": round(float(r["today_total_pln"] or 0.0), 2),
@@ -752,6 +762,8 @@ def _sale_dict(row: sqlite3.Row, items: list[dict]) -> dict:
         "shop_name": row["shop_name"],
         "receipt_no": row["receipt_no"],
         "fiscal_number": row["fiscal_number"],
+        "receipt_format": row["receipt_format"],
+        "eparagon_kid": row["eparagon_kid"],
         "register_id": row["register_id"],
         "register_name": row["register_name"],
         "cashier_name": row["cashier_name"],
@@ -916,11 +928,14 @@ def list_sales(
     where_sql = " AND ".join(where)
 
     summary_row = conn.execute(
-        f"SELECT COUNT(DISTINCT s.id) AS cnt, COALESCE(SUM(si.qty * si.unit_price), 0) AS total_pln "
+        f"SELECT COUNT(DISTINCT s.id) AS cnt, "
+        f"COUNT(DISTINCT CASE WHEN s.receipt_format = 'e_paragon' THEN s.id END) AS eparagon_cnt, "
+        f"COALESCE(SUM(si.qty * si.unit_price), 0) AS total_pln "
         f"FROM sales s LEFT JOIN sale_items si ON si.sale_id = s.id WHERE {where_sql}",
         params,
     ).fetchone()
     total = int(summary_row["cnt"] or 0)
+    eparagon_count = int(summary_row["eparagon_cnt"] or 0)
     total_pln = round(float(summary_row["total_pln"] or 0.0), 2)
     avg_basket = round(total_pln / total, 2) if total > 0 else 0.0
 
@@ -958,7 +973,12 @@ def list_sales(
         "page_size": page_size,
         "total_pages": total_pages,
         "sales_by_day": sales_by_day,
-        "summary": {"total_pln": total_pln, "count": total, "avg_basket_pln": avg_basket},
+        "summary": {
+            "total_pln": total_pln,
+            "count": total,
+            "avg_basket_pln": avg_basket,
+            "eparagon_count": eparagon_count,
+        },
     }
 
 
@@ -987,6 +1007,9 @@ def _invoice_dict(row: sqlite3.Row, items: list[dict]) -> dict:
         "shop_name": row["shop_name"],
         "doc_number": row["doc_number"],
         "ksef_number": row["ksef_number"],
+        "ksef_status": row["ksef_status"],
+        "has_ksef_xml": bool((row["ksef_xml"] or "").strip()),
+        "ksef_upo": row["ksef_upo"],
         "doc_type": row["doc_type"],
         "counterparty": row["counterparty"],
         "counterparty_nip": row["counterparty_nip"],
@@ -996,6 +1019,8 @@ def _invoice_dict(row: sqlite3.Row, items: list[dict]) -> dict:
         "due_date": row["due_date"],
         "payment_method": row["payment_method"],
         "bank_account": row["bank_account"],
+        "vat_check_status": row["vat_check_status"],
+        "vat_request_id": row["vat_request_id"],
         "total_net": float(row["total_net"]),
         "total_vat": float(row["total_vat"]),
         "total_gross": float(row["total_gross"]),

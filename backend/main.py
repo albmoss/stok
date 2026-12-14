@@ -6,10 +6,10 @@ from typing import Literal
 
 import uvicorn
 from fastapi import APIRouter, Depends, FastAPI, Query, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from . import categorizer, db, forecast, llm_providers, normalizer, outbox, queries, samples, scanner, settings_store
+from . import accounting, categorizer, db, forecast, ksef, llm_providers, normalizer, outbox, pos_connector, queries, samples, scanner, settings_store, vat_whitelist
 from .config import DEFAULT_ENV_PATH, FRONTEND_DIR, get_settings, resolve_env_path
 from .schemas import (
     AutoCategorizeRequest,
@@ -20,15 +20,22 @@ from .schemas import (
     InvoiceCreate,
     InvoicePatch,
     InvoiceReceivePzBody,
+    InvoiceVerifyVatBody,
+    KsefImportXmlBody,
+    KsefSendBody,
+    KsefSyncBody,
+    KsefTestBody,
     LoadSample,
     OrderCreate,
     OrderStatusPatch,
+    PosWebhookReceiptIn,
     ProductCreate,
     ProductSupplierIn,
     ProductUpdate,
     ReceiptCreate,
     RefillOrderCreate,
     RegisterCreate,
+    RegisterUpdate,
     SaleCreate,
     SalesRepCreate,
     SampleKey,
@@ -39,6 +46,7 @@ from .schemas import (
     ShopSwitch,
     StockPatch,
     SupplierCreate,
+    SupplierUpdate,
     TestLlmRequest,
 )
 
@@ -118,6 +126,8 @@ def create_shop(body: ShopCreate, request: Request, conn=Conn):
         kind=body.kind,
         description=body.description,
         switch_to=body.switch_to,
+        nip=body.nip,
+        ksef_env=body.ksef_env,
     )
     _wake_outbox(request)
     state = queries.list_shops(conn)
@@ -279,6 +289,14 @@ def create_supplier(body: SupplierCreate, request: Request, conn=Conn):
     return {"item": queries.get_supplier(conn, shop_id, supplier_id)}
 
 
+@api.put("/suppliers/{supplier_id}")
+def update_supplier(supplier_id: int, body: SupplierUpdate, request: Request, conn=Conn):
+    shop_id = db.resolve_record_shop(conn, "suppliers", supplier_id, selected(conn), f"Dostawca {supplier_id} nie istnieje")
+    db.update_supplier(conn, shop_id, supplier_id, body.model_dump(exclude_unset=True))
+    _wake_outbox(request)
+    return {"item": queries.get_supplier(conn, shop_id, supplier_id)}
+
+
 @api.get("/sales-reps")
 def sales_reps(conn=Conn):
     return queries.list_sales_reps(conn, selected(conn))
@@ -393,6 +411,76 @@ def create_pos_register(body: RegisterCreate, request: Request, conn=Conn):
     return {"item": queries.get_register(conn, shop_id, reg_id)}
 
 
+@api.put("/pos/registers/{register_id}")
+def update_pos_register(register_id: int, body: RegisterUpdate, conn=Conn):
+    shop_id = db.update_register(conn, register_id, body.model_dump(exclude_unset=True))
+    return {"item": queries.get_register(conn, shop_id, register_id)}
+
+
+@api.get("/pos/serial-ports")
+def pos_serial_ports():
+    return {"ports": pos_connector.list_serial_ports()}
+
+
+@api.post("/pos/registers/{register_id}/test")
+async def test_pos_register(register_id: int, conn=Conn):
+    row = conn.execute("SELECT * FROM pos_registers WHERE id = ?", (register_id,)).fetchone()
+    if row is None:
+        raise db.NotFoundError(f"Kasa {register_id} nie istnieje")
+    result = await run_in_threadpool(pos_connector.test_register_connection, dict(row))
+    next_status = "online" if result.get("ok") else "offline"
+    conn.execute(
+        "UPDATE pos_registers SET status = ?, last_sync_at = ? WHERE id = ?",
+        (next_status, db.now_iso(), register_id),
+    )
+    conn.commit()
+    result["item"] = queries.get_register(conn, int(row["shop_id"]), register_id)
+    return result
+
+
+@api.post("/pos/registers/{register_id}/poll-folder")
+def poll_pos_register_folder(register_id: int, request: Request, conn=Conn):
+    row = conn.execute("SELECT id, shop_id FROM pos_registers WHERE id = ?", (register_id,)).fetchone()
+    if row is None:
+        raise db.NotFoundError(f"Kasa {register_id} nie istnieje")
+    result = pos_connector.poll_register_watch_folder(conn, register_id)
+    _wake_outbox(request)
+    result["item"] = queries.get_register(conn, int(row["shop_id"]), register_id)
+    return result
+
+
+@api.post("/pos/registers/{register_id}/webhook")
+def pos_register_webhook(register_id: int, body: PosWebhookReceiptIn, request: Request, conn=Conn):
+    row = conn.execute("SELECT id, shop_id, webhook_token FROM pos_registers WHERE id = ?", (register_id,)).fetchone()
+    if row is None:
+        raise db.NotFoundError(f"Kasa {register_id} nie istnieje")
+    expected = (row["webhook_token"] or "").strip()
+    provided = (request.headers.get("X-POS-Token") or "").strip()
+    if expected and provided and provided != expected:
+        return JSONResponse(status_code=401, content={"detail": "Nieprawidłowy token webhooka kasy (X-POS-Token)"})
+    try:
+        out = pos_connector.ingest_webhook_receipt(conn, register_id, body.model_dump())
+    except ValueError as exc:
+        raise db.InputError(str(exc)) from exc
+    _wake_outbox(request)
+    return out
+
+
+@api.get("/pos/plu-export")
+def pos_plu_export(
+    format: Literal["posnet_csv", "novitus_xml", "subiekt_kasiarz_csv"] = "posnet_csv",
+    shop_id: int | None = None,
+    conn=Conn,
+):
+    sid = resolve_write_shop(conn, shop_id)
+    raw, media_type, filename = pos_connector.export_plu_catalog(conn, sid, fmt=format)
+    return Response(
+        content=raw,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 def _optional_int(value: str | None, field_name: str) -> int | None:
     if value is None or not str(value).strip():
         return None
@@ -446,8 +534,11 @@ def create_sale(body: SaleCreate, request: Request, conn=Conn):
         payment_method=body.payment_method,
         sold_at=body.sold_at,
         register_id=body.register_id,
+        fiscal_number=body.fiscal_number,
         cashier_name=body.cashier_name,
         source="manual",
+        receipt_format=body.receipt_format,
+        eparagon_kid=body.eparagon_kid,
     )
     _wake_outbox(request)
     return {"item": queries.get_sale(conn, shop_id, sale_id)}
@@ -515,6 +606,192 @@ def patch_invoice(invoice_id: int, body: InvoicePatch, request: Request, conn=Co
     db.update_invoice(conn, shop_id, invoice_id, status=body.status, accounting_exported=body.accounting_exported)
     _wake_outbox(request)
     return {"item": queries.get_invoice(conn, shop_id, invoice_id)}
+
+
+@api.post("/invoices/{invoice_id}/verify-vat")
+def invoice_verify_vat(invoice_id: int, request: Request, body: InvoiceVerifyVatBody | None = None, conn=Conn):
+    shop_id = db.resolve_record_shop(conn, "invoices", invoice_id, selected(conn), f"Faktura {invoice_id} nie istnieje")
+    force = bool(body.force_refresh) if body is not None else False
+    res = vat_whitelist.verify_invoice_vat(conn, shop_id, invoice_id, force_refresh=force)
+    _wake_outbox(request)
+    return res
+
+
+@api.get("/invoices/{invoice_id}/fa3-xml")
+def invoice_fa3_xml(invoice_id: int, conn=Conn):
+    shop_id = db.resolve_record_shop(conn, "invoices", invoice_id, selected(conn), f"Faktura {invoice_id} nie istnieje")
+    xml_text, filename = ksef.get_invoice_fa3_xml(conn, shop_id, invoice_id)
+    return Response(
+        content=xml_text.encode("utf-8"),
+        media_type="application/xml; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@api.post("/invoices/{invoice_id}/ksef-send")
+def invoice_ksef_send(invoice_id: int, request: Request, body: KsefSendBody | None = None, conn=Conn):
+    shop_id = db.resolve_record_shop(conn, "invoices", invoice_id, selected(conn), f"Faktura {invoice_id} nie istnieje")
+    offline = bool(body.offline_mode) if body is not None else False
+    res = ksef.send_invoice_to_ksef(conn, shop_id, invoice_id, offline_mode=offline)
+    _wake_outbox(request)
+    return res
+
+
+@api.get("/vat/nip/{nip}")
+def vat_lookup_nip(nip: str, refresh: bool = False, date: str | None = None, conn=Conn):
+    return vat_whitelist.lookup_nip(conn, nip, date_str=date, force_refresh=refresh)
+
+
+@api.get("/vat/check-account")
+def vat_check_account(
+    nip: str = Query(...),
+    account: str = Query(...),
+    invoice_id: int | None = None,
+    date: str | None = None,
+    request: Request = None,
+    conn=Conn,
+):
+    res = vat_whitelist.check_bank_account(conn, nip, account, date_str=date)
+    if invoice_id is not None:
+        shop_id = db.resolve_record_shop(conn, "invoices", invoice_id, selected(conn), f"Faktura {invoice_id} nie istnieje")
+        if res.get("ok"):
+            status_val = "verified_account_ok" if res.get("assigned") else "verified_account_mismatch"
+            db.update_invoice(
+                conn,
+                shop_id,
+                invoice_id,
+                bank_account=res.get("account") or account,
+                vat_check_status=status_val,
+                vat_request_id=res.get("request_id") or "",
+            )
+            res["vat_check_status"] = status_val
+        else:
+            db.update_invoice(conn, shop_id, invoice_id, vat_check_status="error")
+            res["vat_check_status"] = "error"
+        res["invoice"] = queries.get_invoice(conn, shop_id, invoice_id)
+        if request is not None:
+            _wake_outbox(request)
+    return res
+
+
+@api.get("/ksef/status")
+def ksef_status(check_live: bool = False):
+    client = ksef.KsefClient()
+    return client.get_status(check_live=check_live)
+
+
+@api.post("/ksef/test-connection")
+async def ksef_test_connection(body: KsefTestBody | None = None):
+    env = body.env if body is not None else None
+    nip = body.nip if body is not None else None
+    token = body.token if body is not None else None
+    return await run_in_threadpool(ksef.test_ksef_connection, env, nip, token)
+
+
+@api.post("/ksef/import-xml")
+async def ksef_import_xml(request: Request):
+    content_type = request.headers.get("content-type", "")
+    ksef_number = ""
+    doc_type = "purchase"
+    shop_id: int | None = None
+    if content_type.startswith("multipart/form-data"):
+        form = await request.form()
+        upload = form.get("file")
+        if upload is None or not hasattr(upload, "read"):
+            raise db.InputError("Brak pliku XML w polu file")
+        data = await upload.read()
+        if not data:
+            raise db.InputError("Plik XML jest pusty")
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise db.InputError("Plik jest większy niż 15 MB")
+        xml_text, _ = normalizer.decode_bytes(data)
+        ksef_number = str(form.get("ksef_number") or "").strip()
+        doc_type = str(form.get("doc_type") or "purchase").strip() or "purchase"
+        shop_id = _optional_int(form.get("shop_id"), "shop_id")
+    else:
+        try:
+            body = KsefImportXmlBody.model_validate(await request.json())
+        except ValueError as exc:
+            raise db.InputError("Wyślij plik XML w polu file albo JSON z polem xml") from exc
+        xml_text = body.xml
+        ksef_number = body.ksef_number
+        doc_type = body.doc_type
+        shop_id = body.shop_id
+
+    conn = db.connect(request.app.state.db_path)
+    try:
+        target_shop = resolve_write_shop(conn, shop_id)
+        res = ksef.import_fa3_to_db(conn, target_shop, xml_text, ksef_number=ksef_number, doc_type=doc_type)
+    finally:
+        conn.close()
+    _wake_outbox(request)
+    return res
+
+
+@api.post("/ksef/import-sample")
+def ksef_import_sample(request: Request, shop_id: int | None = None, conn=Conn):
+    target_shop = resolve_write_shop(conn, shop_id)
+    res = ksef.import_sample_fa3(conn, target_shop)
+    _wake_outbox(request)
+    return res
+
+
+@api.post("/ksef/sync")
+def ksef_sync(request: Request, body: KsefSyncBody | None = None, conn=Conn):
+    days = body.days if body is not None else 30
+    target_shop = resolve_write_shop(conn, body.shop_id if body is not None else None)
+    client = ksef.KsefClient()
+    res = client.fetch_incoming_invoices(conn, target_shop, days=days)
+    if res.get("imported"):
+        _wake_outbox(request)
+    return res
+
+
+@api.get("/accounting/summary")
+def accounting_summary(
+    date_from: str | None = None,
+    date_to: str | None = None,
+    conn=Conn,
+):
+    return accounting.get_accounting_summary(conn, selected(conn), date_from=date_from, date_to=date_to)
+
+
+@api.get("/accounting/export")
+def accounting_export(
+    format: Literal["zip", "jpk_mag", "vat_csv", "sales_csv"] = Query(default="zip"),
+    date_from: str | None = None,
+    date_to: str | None = None,
+    conn=Conn,
+):
+    sids = selected(conn)
+    d_from, d_to = accounting.resolve_date_range(date_from, date_to)
+    if format == "jpk_mag":
+        data = accounting.export_jpk_mag_xml(conn, sids, d_from, d_to)
+        return Response(
+            content=data,
+            media_type="application/xml; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="jpk_mag_{d_from}_{d_to}.xml"'},
+        )
+    if format == "vat_csv":
+        data = accounting.export_vat_register_csv(conn, sids, d_from, d_to)
+        return Response(
+            content=data,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="rejestr_vat_{d_from}_{d_to}.csv"'},
+        )
+    if format == "sales_csv":
+        data = accounting.export_sales_daily_csv(conn, sids, d_from, d_to)
+        return Response(
+            content=data,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="raport_pos_dzienny_{d_from}_{d_to}.csv"'},
+        )
+    data = accounting.export_accounting_zip(conn, sids, d_from, d_to)
+    return Response(
+        content=data,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="ksiegowosc_{d_from}_{d_to}.zip"'},
+    )
 
 
 @api.get("/import/sample-files")

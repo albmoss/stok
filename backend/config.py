@@ -50,6 +50,8 @@ class Settings:
     smtp_host: str
     courier_api_key: str
     ksef_api_url: str
+    ksef_env: str
+    ksef_nip: str
     ksef_token: str
     accounting_api_key: str
     payment_api_key: str
@@ -124,6 +126,11 @@ def get_settings() -> Settings:
         has_any_key = bool(gemini_api_key or anthropic_api_key or openai_api_key or custom_llm_api_key)
         llm_provider = "auto" if has_any_key else "none"
 
+    raw_ksef_env = _env("STOK_KSEF_ENV", "test").lower()
+    ksef_env = raw_ksef_env if raw_ksef_env in ("test", "demo", "prod") else "test"
+    ksef_nip = _env("STOK_KSEF_NIP", "")
+    ksef_token = _env("STOK_KSEF_TOKEN", "") or _env("KSEF_TOKEN", "")
+
     return Settings(
         host=_env("STOK_HOST", "127.0.0.1"),
         port=port,
@@ -145,7 +152,9 @@ def get_settings() -> Settings:
         smtp_host=_env("SMTP_HOST", ""),
         courier_api_key=_env("COURIER_API_KEY", ""),
         ksef_api_url=_env("KSEF_API_URL", ""),
-        ksef_token=_env("KSEF_TOKEN", ""),
+        ksef_env=ksef_env,
+        ksef_nip=ksef_nip,
+        ksef_token=ksef_token,
         accounting_api_key=_env("ACCOUNTING_API_KEY", ""),
         payment_api_key=_env("PAYMENT_API_KEY", ""),
         pos_webhook_secret=_env("POS_WEBHOOK_SECRET", ""),

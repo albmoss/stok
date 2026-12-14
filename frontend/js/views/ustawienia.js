@@ -135,11 +135,21 @@ export async function mountSettingsContent(root, { inModal = false } = {}) {
     custom: null
   };
 
+  const ksefState = {
+    env: data?.ksef?.env || 'test',
+    nip: data?.ksef?.nip || '',
+    token: '',
+    saving: false,
+    testing: false,
+    testResult: null
+  };
+
   let modeBusy = false;
 
   const modeSlot = h('div');
   const quickSlot = h('div');
   const savedSlot = h('div');
+  const ksefSlot = h('div');
   const advSlot = h('div');
   const dbSlot = h('div');
 
@@ -665,17 +675,174 @@ export async function mountSettingsContent(root, { inModal = false } = {}) {
     );
   }
 
+  async function saveKsef() {
+    if (ksefState.saving) return;
+    ksefState.saving = true;
+    paintKsef();
+    try {
+      const payload = {
+        ksef_env: ksefState.env,
+        ksef_nip: ksefState.nip.trim()
+      };
+      if (ksefState.token.trim()) payload.ksef_token = ksefState.token.trim();
+      data = await api.put('/settings', payload);
+      ksefState.token = '';
+      ksefState.env = data?.ksef?.env || ksefState.env;
+      ksefState.nip = data?.ksef?.nip || ksefState.nip;
+      paintAll();
+      toast('Zapisano ustawienia KSeF 2.0', 'ok');
+    } catch (err) {
+      toastError(err);
+    } finally {
+      ksefState.saving = false;
+      paintKsef();
+    }
+  }
+
+  async function clearKsef() {
+    try {
+      data = await api.put('/settings', { clear_keys: ['ksef'] });
+      ksefState.token = '';
+      ksefState.testResult = null;
+      paintAll();
+      toast('Usunięto token KSeF');
+    } catch (err) {
+      toastError(err);
+    }
+  }
+
+  async function testKsef() {
+    if (ksefState.testing) return;
+    ksefState.testing = true;
+    ksefState.testResult = null;
+    paintKsef();
+    try {
+      const res = await api.post('/ksef/test-connection', {
+        env: ksefState.env,
+        nip: ksefState.nip.trim() || undefined,
+        token: ksefState.token.trim() || undefined
+      });
+      ksefState.testResult = res;
+    } catch (err) {
+      ksefState.testResult = { ok: false, message: err?.message || 'Błąd połączenia z KSeF' };
+    } finally {
+      ksefState.testing = false;
+      paintKsef();
+    }
+  }
+
+  function paintKsef() {
+    const info = data?.ksef || {};
+    const envs = [
+      { id: 'test', label: 'Testowe' },
+      { id: 'demo', label: 'Demo' },
+      { id: 'prod', label: 'Produkcyjne' }
+    ];
+    const t = ksefState.testResult;
+    ksefSlot.replaceChildren(
+      h(
+        'div',
+        { class: 'settings-quick-box' },
+        h(
+          'div',
+          { class: 'settings-ksef-head' },
+          h(
+            'div',
+            { class: 'chip-group' },
+            icon('fileText', 15),
+            h('strong', { style: { fontSize: '13.5px' } }, 'KSeF 2.0 (MF)'),
+            info.configured ? badge(`Połączono (${info.masked_token || 'token'})`, 'ok', 'check') : badge('Brak tokena', 'neutral')
+          ),
+          h(
+            'div',
+            { class: 'chip-group' },
+            envs.map((ev) =>
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'chip chip-xs',
+                  'aria-pressed': String(ksefState.env === ev.id),
+                  onclick: () => {
+                    ksefState.env = ev.id;
+                    paintKsef();
+                  }
+                },
+                ev.label
+              )
+            )
+          )
+        ),
+        h(
+          'div',
+          { class: 'form-grid' },
+          field(
+            'NIP sklepu (kontekst KSeF)',
+            h('input', {
+              type: 'text',
+              class: 'input',
+              placeholder: 'np. 5260250274',
+              value: ksefState.nip,
+              oninput: (e) => { ksefState.nip = e.target.value; }
+            })
+          ),
+          field(
+            'Token KSeF (z Aplikacji Podatnika 2.0)',
+            h('input', {
+              type: 'password',
+              class: 'input input-secret',
+              placeholder: info.has_token ? `Zapisany: ${info.masked_token}` : 'Wklej token KSeF (opcjonalnie)',
+              value: ksefState.token,
+              oninput: (e) => { ksefState.token = e.target.value; }
+            })
+          )
+        ),
+        h(
+          'div',
+          { class: 'settings-adv-foot' },
+          h(
+            'button',
+            { type: 'button', class: 'btn btn-soft btn-sm', disabled: ksefState.testing, onclick: testKsef },
+            icon('zap', 13),
+            ksefState.testing ? 'Sprawdzanie...' : 'Testuj KSeF'
+          ),
+          t &&
+            h(
+              'span',
+              { class: ['test-feedback', t.ok ? 'tone-ok' : 'tone-crit'] },
+              icon(t.ok ? 'check' : 'alertCircle', 12),
+              t.message || (t.ok ? `OK (${t.latency_ms} ms)` : 'Błąd')
+            ),
+          info.has_token &&
+            h(
+              'button',
+              { type: 'button', class: 'btn btn-ghost btn-sm', onclick: clearKsef },
+              icon('trash', 13),
+              'Usuń token'
+            ),
+          h(
+            'button',
+            { type: 'button', class: 'btn btn-primary btn-sm', style: { marginLeft: 'auto' }, disabled: ksefState.saving, onclick: saveKsef },
+            icon('check', 13),
+            ksefState.saving ? 'Zapisywanie...' : 'Zapisz KSeF'
+          )
+        )
+      )
+    );
+  }
+
   function paintAll() {
     paintMode();
     paintQuickBox();
     paintSavedKeys();
+    paintKsef();
     paintAdvanced();
     paintDbStatus();
   }
 
   paintAll();
 
-  const content = h('div', { class: 'settings-compact' }, modeSlot, quickSlot, savedSlot, advSlot, dbSlot);
+  const content = h('div', { class: 'settings-compact' }, modeSlot, quickSlot, savedSlot, ksefSlot, advSlot, dbSlot);
 
   if (inModal) {
     root.replaceChildren(content);

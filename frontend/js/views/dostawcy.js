@@ -149,9 +149,9 @@ export default {
                   'div',
                   { class: 'prod-name-row' },
                   shopTag(s.shop_name),
-                  h('span', { class: 'prod-name' }, s.name)
+                  h('span', { class: 'prod-name prod-name-clip', title: s.name }, s.name)
                 ),
-                h('span', { class: 'prod-sub' }, [s.phone, s.email, s.nip ? `NIP ${s.nip}` : null].filter(Boolean).join(' · '))
+                h('span', { class: 'prod-sub prod-sub-clip', title: [s.phone, s.email, s.nip ? `NIP ${s.nip}` : null].filter(Boolean).join(' · ') }, [s.phone, s.email].filter(Boolean).join(' · ') || (s.nip ? `NIP ${s.nip}` : ''))
               )
             ),
             h(

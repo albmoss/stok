@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Faktura xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/">
+  <Naglowek>
+    <KodFormularza kodSystemowy="FA (3)" wersjaSchemy="1-0E">FA</KodFormularza>
+    <WariantFormularza>3</WariantFormularza>
+    <DataWytworzeniaFa>2026-12-14T08:30:00Z</DataWytworzeniaFa>
+    <SystemInfo>Mlekpol ERP KSeF</SystemInfo>
+  </Naglowek>
+  <Podmiot1>
+    <DaneIdentyfikacyjne>
+      <NIP>7180002345</NIP>
+      <Nazwa>Mlekpol Dystrybucja</Nazwa>
+    </DaneIdentyfikacyjne>
+    <Adres>
+      <KodKraju>PL</KodKraju>
+      <AdresL1>ul. Elewatorska 13, 19-203 Grajewo</AdresL1>
+    </Adres>
+  </Podmiot1>
+  <Podmiot2>
+    <DaneIdentyfikacyjne>
+      <NIP>5252674798</NIP>
+      <Nazwa>Delikatesy Zielony Róg</Nazwa>
+    </DaneIdentyfikacyjne>
+    <Adres>
+      <KodKraju>PL</KodKraju>
+      <AdresL1>ul. Mokotowska 42, 00-543 Warszawa</AdresL1>
+    </Adres>
+    <JST>2</JST>
+    <GV>2</GV>
+  </Podmiot2>
+  <Fa>
+    <KodWaluty>PLN</KodWaluty>
+    <P_1>2026-12-14</P_1>
+    <P_2>FV/MLK/2026/12/0841</P_2>
+    <P_6>2026-12-14</P_6>
+    <P_13_1>84.00</P_13_1>
+    <P_14_1>19.32</P_14_1>
+    <P_13_3>178.00</P_13_3>
+    <P_14_3>8.90</P_14_3>
+    <P_15>290.22</P_15>
+    <Adnotacje>
+      <P_16>2</P_16>
+      <P_17>2</P_17>
+      <P_18>2</P_18>
+      <P_18A>2</P_18A>
+      <Zwolnienie>
+        <P_19N>1</P_19N>
+      </Zwolnienie>
+      <NoweSrodkiTransportu>
+        <P_22N>1</P_22N>
+      </NoweSrodkiTransportu>
+      <P_23>2</P_23>
+      <PMarzy>
+        <P_PMarzyN>1</P_PMarzyN>
+      </PMarzy>
+    </Adnotacje>
+    <RodzajFaktury>VAT</RodzajFaktury>
+    <FaWiersz>
+      <NrWierszaFa>1</NrWierszaFa>
+      <P_7>Jogurt naturalny Grecki Zott 330g</P_7>
+      <Indeks>ZR-0001</Indeks>
+      <GTIN>5901100000011</GTIN>
+      <P_8A>szt</P_8A>
+      <P_8B>24</P_8B>
+      <P_9A>2.00</P_9A>
+      <P_11>48.00</P_11>
+      <P_12>5</P_12>
+    </FaWiersz>
+    <FaWiersz>
+      <NrWierszaFa>2</NrWierszaFa>
+      <P_7>Jogurt naturalny Gęsty Piątnica 330g</P_7>
+      <Indeks>ZR-0002</Indeks>
+      <GTIN>5901100000028</GTIN>
+      <P_8A>szt</P_8A>
+      <P_8B>20</P_8B>
+      <P_9A>2.60</P_9A>
+      <P_11>52.00</P_11>
+      <P_12>5</P_12>
+    </FaWiersz>
+    <FaWiersz>
+      <NrWierszaFa>3</NrWierszaFa>
+      <P_7>Jogurt naturalny Gęsty Piątnica 400g</P_7>
+      <Indeks>ZR-0003</Indeks>
+      <GTIN>5901100000035</GTIN>
+      <P_8A>szt</P_8A>
+      <P_8B>10</P_8B>
+      <P_9A>2.80</P_9A>
+      <P_11>28.00</P_11>
+      <P_12>5</P_12>
+    </FaWiersz>
+    <FaWiersz>
+      <NrWierszaFa>4</NrWierszaFa>
+      <P_7>Jogurt naturalny Klasyczny Bakoma 150g</P_7>
+      <Indeks>ZR-0005</Indeks>
+      <GTIN>5901100000059</GTIN>
+      <P_8A>szt</P_8A>
+      <P_8B>20</P_8B>
+      <P_9A>2.50</P_9A>
+      <P_11>50.00</P_11>
+      <P_12>5</P_12>
+    </FaWiersz>
+    <FaWiersz>
+      <NrWierszaFa>5</NrWierszaFa>
+      <P_7>Herbata mrożona Cytryna FuzeTea 1,5L</P_7>
+      <Indeks>ZR-0151</Indeks>
+      <GTIN>5901100001513</GTIN>
+      <P_8A>szt</P_8A>
+      <P_8B>24</P_8B>
+      <P_9A>3.50</P_9A>
+      <P_11>84.00</P_11>
+      <P_12>23</P_12>
+    </FaWiersz>
+    <Platnosc>
+      <TerminPlatnosci>
+        <Termin>2026-12-28</Termin>
+      </TerminPlatnosci>
+      <FormaPlatnosci>6</FormaPlatnosci>
+      <RachunekBankowy>
+        <NrRB>61109010140000071219812874</NrRB>
+      </RachunekBankowy>
+    </Platnosc>
+  </Fa>
+</Faktura>

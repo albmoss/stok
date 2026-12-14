@@ -8,7 +8,9 @@ OrderOrigin = Literal["refill", "manual", "customer", "import"]
 InvoiceStatus = Literal["paid", "unpaid", "overdue", "refunded"]
 InvoiceDocType = Literal["purchase", "sale", "return"]
 PaymentMethod = Literal["card", "cash", "blik", "transfer"]
-ImportKind = Literal["catalog", "pos_sales", "jpk_mag"]
+ReceiptFormat = Literal["paper", "e_paragon"]
+KsefEnv = Literal["test", "demo", "prod"]
+ImportKind = Literal["catalog", "pos_sales", "jpk_mag", "ksef_fa3"]
 
 
 ShopKind = Literal["grocery_small", "home_medium", "retail", "custom"]
@@ -24,6 +26,8 @@ class ShopCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     kind: ShopKind = "retail"
     description: str = Field(default="", max_length=1000)
+    nip: str = Field(default="", max_length=32)
+    ksef_env: KsefEnv = "test"
     switch_to: bool = True
 
     @field_validator("name")
@@ -156,6 +160,29 @@ class SupplierCreate(BaseModel):
     min_order_pln: float = Field(default=0, ge=0)
     payment_terms_days: int = Field(default=14, ge=0, le=365)
     notes: str = Field(default="", max_length=1000)
+    bank_account: str = Field(default="", max_length=64)
+    vat_status: str = Field(default="", max_length=64)
+    vat_checked_at: str = Field(default="", max_length=64)
+    vat_request_id: str = Field(default="", max_length=128)
+    address: str = Field(default="", max_length=400)
+
+
+class SupplierUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    nip: str | None = Field(default=None, max_length=32)
+    email: str | None = Field(default=None, max_length=200)
+    phone: str | None = Field(default=None, max_length=50)
+    lead_time_days: int | None = Field(default=None, ge=0, le=365)
+    delivery_days: str | None = Field(default=None, max_length=64)
+    cutoff_hour: str | None = Field(default=None, max_length=16)
+    min_order_pln: float | None = Field(default=None, ge=0)
+    payment_terms_days: int | None = Field(default=None, ge=0, le=365)
+    notes: str | None = Field(default=None, max_length=1000)
+    bank_account: str | None = Field(default=None, max_length=64)
+    vat_status: str | None = Field(default=None, max_length=64)
+    vat_checked_at: str | None = Field(default=None, max_length=64)
+    vat_request_id: str | None = Field(default=None, max_length=128)
+    address: str | None = Field(default=None, max_length=400)
 
 
 class SalesRepCreate(BaseModel):
@@ -175,6 +202,43 @@ class RegisterCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     model: str = Field(default="", max_length=120)
     protocol: str = Field(default="PC-POS", max_length=64)
+    connection_type: Literal["lan_tcp", "serial_com", "folder_watch", "webhook"] = "lan_tcp"
+    endpoint: str = Field(default="", max_length=200)
+    watch_folder: str = Field(default="", max_length=400)
+    baud_rate: int = Field(default=9600, ge=1200, le=921600)
+
+
+class RegisterUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    model: str | None = Field(default=None, max_length=120)
+    protocol: str | None = Field(default=None, max_length=64)
+    connection_type: Literal["lan_tcp", "serial_com", "folder_watch", "webhook"] | None = None
+    endpoint: str | None = Field(default=None, max_length=200)
+    watch_folder: str | None = Field(default=None, max_length=400)
+    baud_rate: int | None = Field(default=None, ge=1200, le=921600)
+    status: Literal["online", "offline", "syncing"] | None = None
+    regenerate_token: bool = False
+
+
+class PosWebhookItemIn(BaseModel):
+    product_id: int | None = None
+    ean: str = Field(default="", max_length=32)
+    sku: str = Field(default="", max_length=64)
+    plu: str = Field(default="", max_length=32)
+    name: str = Field(default="", max_length=200)
+    qty: float = Field(gt=0)
+    unit_price: float | None = Field(default=None, ge=0)
+
+
+class PosWebhookReceiptIn(BaseModel):
+    receipt_number: str = Field(default="", max_length=64)
+    payment_method: PaymentMethod = "card"
+    cashier_name: str = Field(default="", max_length=120)
+    sold_at: str | None = None
+    receipt_format: ReceiptFormat = "paper"
+    eparagon_kid: str = Field(default="", max_length=120)
+    fiscal_number: str = Field(default="", max_length=64)
+    items: list[PosWebhookItemIn] = Field(min_length=1)
 
 
 class ReceiptItemIn(BaseModel):
@@ -247,6 +311,9 @@ class SaleCreate(BaseModel):
     register_id: int | None = None
     cashier_name: str = Field(default="", max_length=120)
     sold_at: str | None = None
+    receipt_format: ReceiptFormat = "paper"
+    eparagon_kid: str = Field(default="", max_length=120)
+    fiscal_number: str = Field(default="", max_length=64)
     items: list[SaleItemIn] = Field(min_length=1)
 
     @field_validator("sold_at")
@@ -328,7 +395,7 @@ class SampleKey(BaseModel):
 
 
 LlmProviderChoice = Literal["none", "auto", "gemini", "anthropic", "openai", "custom"]
-LlmKeyProvider = Literal["gemini", "anthropic", "openai", "custom"]
+LlmKeyProvider = Literal["gemini", "anthropic", "openai", "custom", "ksef"]
 
 
 class SettingsUpdate(BaseModel):
@@ -345,7 +412,36 @@ class SettingsUpdate(BaseModel):
     quick_api_key: str | None = Field(default=None, max_length=512)
     quick_model: str | None = Field(default=None, max_length=128)
     quick_base_url: str | None = Field(default=None, max_length=512)
+    ksef_env: KsefEnv | None = None
+    ksef_nip: str | None = Field(default=None, max_length=32)
+    ksef_token: str | None = Field(default=None, max_length=512)
     clear_keys: list[LlmKeyProvider] = Field(default_factory=list)
+
+
+class KsefImportXmlBody(BaseModel):
+    xml: str = Field(min_length=1)
+    ksef_number: str = Field(default="", max_length=80)
+    doc_type: InvoiceDocType = "purchase"
+    shop_id: int | None = None
+
+
+class KsefSyncBody(BaseModel):
+    days: int = Field(default=30, ge=1, le=365)
+    shop_id: int | None = None
+
+
+class KsefSendBody(BaseModel):
+    offline_mode: bool = False
+
+
+class KsefTestBody(BaseModel):
+    env: KsefEnv | None = None
+    nip: str | None = Field(default=None, max_length=32)
+    token: str | None = Field(default=None, max_length=512)
+
+
+class InvoiceVerifyVatBody(BaseModel):
+    force_refresh: bool = False
 
 
 class TestLlmRequest(BaseModel):

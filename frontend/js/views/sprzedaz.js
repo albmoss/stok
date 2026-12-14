@@ -4,6 +4,7 @@ import { api, qs } from '../api.js';
 import { consumeIntent } from '../store.js';
 import { PAYMENT, REGISTER_STATUS, statusBadge as labelStatus } from '../labels.js';
 import { badge, statPill, pageHeader, shopTag, emptyState, loadingState, errorState, barChart, salesDayDrawer, paginationBar } from '../ui.js';
+import { openRegisterConnectModal, openAccountingExportModal } from '../modals.js';
 
 const state = {
   days: 30,
@@ -218,25 +219,54 @@ export default {
             const st = labelStatus(REGISTER_STATUS, r.status);
             const active = String(state.register_id) === String(r.id);
             return h(
-              'button',
+              'div',
               {
-                type: 'button',
                 class: ['pos-card', 'pos-card-btn', active && 'is-active'],
+                role: 'button',
+                tabindex: '0',
                 'aria-pressed': String(active),
-                onclick: () => {
+                onclick: (e) => {
+                  if (e.target.closest('button.pos-config-btn')) return;
                   state.register_id = active ? '' : String(r.id);
                   state.page = 1;
                   paintRegisters();
                   loadSales();
+                },
+                onkeydown: (e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    state.register_id = active ? '' : String(r.id);
+                    state.page = 1;
+                    paintRegisters();
+                    loadSales();
+                  }
                 }
               },
               h(
                 'div',
                 { class: 'pos-card-top' },
                 h('span', { class: 'pos-name' }, r.name),
-                badge(st.label, st.tone)
+                h(
+                  'div',
+                  { class: 'pos-card-top-right' },
+                  badge(st.label, st.tone),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      class: 'btn btn-ghost btn-icon pos-config-btn',
+                      title: 'Połączenie kasy, test LAN/COM, folder, webhook i eksport PLU',
+                      'aria-label': `Połącz lub konfiguruj ${r.name}`,
+                      onclick: (e) => {
+                        e.stopPropagation();
+                        openRegisterConnectModal(r);
+                      }
+                    },
+                    icon('settings', 13)
+                  )
+                )
               ),
-              h('div', { class: 'pos-card-meta-row' }, h('span', { class: 'pos-model' }, [r.code, r.model].filter(Boolean).join(' · ')), shopTag(r.shop_name)),
+              h('div', { class: 'pos-card-meta-row' }, h('span', { class: 'pos-model' }, [r.code, r.model, r.endpoint || (r.watch_folder ? 'Folder' : null)].filter(Boolean).join(' · ')), shopTag(r.shop_name)),
               h(
                 'div',
                 { class: 'pos-stats' },
@@ -292,6 +322,13 @@ export default {
             value: fmt.money(summary.avg_basket_pln ?? 0),
             label: 'śr. koszyk'
           }),
+          Number(summary.eparagon_count) > 0 &&
+            statPill({
+              iconName: 'phone',
+              value: fmt.num(summary.eparagon_count),
+              label: fmt.plural(summary.eparagon_count, 'e-Paragon', 'e-Paragony', 'e-Paragonów'),
+              tone: 'ok'
+            }),
           state.day &&
             h(
               'button',
@@ -398,6 +435,7 @@ export default {
                     'div',
                     { class: 'exp-title-row' },
                     h('span', { class: 'exp-title' }, s.receipt_no || `Paragon #${s.id}`),
+                    s.receipt_format === 'e_paragon' && badge('e-Paragon', 'ok', 'phone'),
                     s.register_name && badge(s.register_name, 'accent'),
                     badge(pay.label, 'neutral', pay.icon),
                     shopTag(s.shop_name)
@@ -406,6 +444,7 @@ export default {
                     'div',
                     { class: 'exp-sub' },
                     s.cashier_name && h('span', null, `Kasjer: ${s.cashier_name}`),
+                    s.eparagon_kid && h('span', null, `KID: ${s.eparagon_kid}`),
                     s.fiscal_number && h('span', null, `Fisk.: ${s.fiscal_number}`),
                     h('span', null, `${items.length} poz.`),
                     h('span', null, fmt.dateTime(s.sold_at))
@@ -448,7 +487,10 @@ export default {
       tone: 'ok',
       title: 'Sprzedaż i kasy POS',
       statsSlot: pulseEl,
-      actions: daysChips
+      actions: [
+        daysChips,
+        h('button', { type: 'button', class: 'btn btn-sm', onclick: () => openAccountingExportModal() }, icon('upload', 13), 'Księgowość')
+      ]
     });
 
     const chartCard = h(

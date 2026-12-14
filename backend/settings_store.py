@@ -11,6 +11,13 @@ PROVIDER_KEY_ENV: dict[str, str] = {
     "anthropic": "ANTHROPIC_API_KEY",
     "openai": "OPENAI_API_KEY",
     "custom": "CUSTOM_LLM_API_KEY",
+    "ksef": "STOK_KSEF_TOKEN",
+}
+
+KSEF_ENV_URLS: dict[str, str] = {
+    "test": "https://api-test.ksef.mf.gov.pl/api/v2",
+    "demo": "https://api-demo.ksef.mf.gov.pl/api/v2",
+    "prod": "https://api.ksef.mf.gov.pl/api/v2",
 }
 
 _ENV_LINE_RE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
@@ -173,7 +180,10 @@ def apply_settings_update(env_path: Path, payload: dict) -> Settings:
 
     for item in raw_clear:
         prov = str(item).strip().lower()
-        if prov in PROVIDER_KEY_ENV:
+        if prov == "ksef":
+            clear_env_keys.add("STOK_KSEF_TOKEN")
+            clear_env_keys.add("KSEF_TOKEN")
+        elif prov in PROVIDER_KEY_ENV:
             clear_env_keys.add(PROVIDER_KEY_ENV[prov])
             if prov == "openai" and legacy_is_openai:
                 clear_env_keys.add("LLM_API_KEY")
@@ -233,14 +243,28 @@ def apply_settings_update(env_path: Path, payload: dict) -> Settings:
         ("openai_model", "OPENAI_MODEL", False),
         ("custom_llm_base_url", "CUSTOM_LLM_BASE_URL", False),
         ("custom_llm_model", "CUSTOM_LLM_MODEL", True),
+        ("ksef_nip", "STOK_KSEF_NIP", True),
     )
     for field_name, env_name, allow_empty in text_field_map:
         raw_val = payload.get(field_name)
         if raw_val is None:
             continue
         cleaned = str(raw_val).strip()
+        if field_name == "ksef_nip":
+            cleaned = re.sub(r"\D", "", cleaned)
         if cleaned or allow_empty:
             updates[env_name] = cleaned
+
+    if payload.get("ksef_env") is not None:
+        env_val = str(payload["ksef_env"]).strip().lower()
+        if env_val in KSEF_ENV_URLS:
+            updates["STOK_KSEF_ENV"] = env_val
+
+    raw_ksef_token = payload.get("ksef_token")
+    if raw_ksef_token is not None and str(raw_ksef_token).strip():
+        updates["STOK_KSEF_TOKEN"] = str(raw_ksef_token).strip()
+        clear_env_keys.discard("STOK_KSEF_TOKEN")
+        clear_env_keys.discard("KSEF_TOKEN")
 
     if updates or clear_env_keys:
         update_env_file(env_path, updates, clear_env_keys)
@@ -293,10 +317,19 @@ def get_settings_payload(
                 "model": cfg.custom_llm_model,
             },
         },
+        "ksef": {
+            "env": cfg.ksef_env,
+            "nip": cfg.ksef_nip,
+            "configured": bool(cfg.ksef_token and cfg.ksef_nip),
+            "has_token": bool(cfg.ksef_token),
+            "masked_token": mask_key(cfg.ksef_token),
+            "api_url": KSEF_ENV_URLS.get(cfg.ksef_env, KSEF_ENV_URLS["test"]),
+        },
         "integrations": {
             "smtp_configured": bool(cfg.smtp_host),
             "courier_configured": bool(cfg.courier_api_key),
             "accounting_configured": bool(cfg.accounting_api_key or cfg.ksef_token),
+            "ksef_configured": bool(cfg.ksef_token and cfg.ksef_nip),
             "payment_configured": bool(cfg.payment_api_key or cfg.pos_webhook_secret),
         },
         "system": {

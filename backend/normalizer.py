@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from difflib import SequenceMatcher
 
-from . import categorizer, db
+from . import categorizer, db, ksef
 from .textutil import fold, parse_number, plural, slug
 
 CANONICAL_FIELDS = (
@@ -38,6 +38,8 @@ POS_FIELDS = (
     "register_code",
     "cashier_name",
     "payment_method",
+    "receipt_format",
+    "eparagon_kid",
     "ean",
     "plu",
     "sku",
@@ -102,6 +104,8 @@ POS_SYNONYMS = {
     "register_code": ["kasa", "register", "register_code", "nr_kasy", "pos", "stanowisko"],
     "cashier_name": ["kasjer", "cashier", "cashier_name", "sprzedawca", "operator"],
     "payment_method": ["platnosc", "payment", "payment_method", "forma_platnosci", "metoda"],
+    "receipt_format": ["receipt_format", "typ_paragonu", "format_paragonu", "eparagon", "e_paragon", "rodzaj_paragonu"],
+    "eparagon_kid": ["eparagon_kid", "kid", "kod_kid", "nr_kid", "id_eparagonu"],
     "ean": ["kod_ean", "ean", "barcode", "kod_kreskowy"],
     "plu": ["plu", "kod_plu", "nr_plu"],
     "sku": ["sku", "indeks", "symbol", "kod_towaru"],
@@ -461,15 +465,61 @@ def _detect_tabular_kind(headers: list[str], is_json: bool = False) -> tuple[str
     return "catalog", "Arkusz CSV"
 
 
+def parse_ksef_fa3(text: str) -> ParsedSource:
+    try:
+        parsed = ksef.parse_fa3_xml(text)
+    except db.InputError as exc:
+        raise ImportFormatError(str(exc)) from exc
+    headers = ["doc_number", "issue_date", "seller", "seller_nip", "sku", "ean", "name", "qty", "unit", "unit_price_net", "vat_rate", "gross_total"]
+    rows = [
+        {
+            "doc_number": parsed["doc_number"],
+            "issue_date": parsed["issue_date"],
+            "seller": parsed["seller"]["name"],
+            "seller_nip": parsed["seller"]["nip"],
+            "sku": it["sku"],
+            "ean": it["ean"],
+            "name": it["raw_name"],
+            "qty": it["qty"],
+            "unit": it["unit"],
+            "unit_price_net": it["unit_price_net"],
+            "vat_rate": it["vat_rate"],
+            "gross_total": it["gross_total"],
+        }
+        for it in parsed["items"]
+    ]
+    if not rows:
+        rows = [
+            {
+                "doc_number": parsed["doc_number"],
+                "issue_date": parsed["issue_date"],
+                "seller": parsed["seller"]["name"],
+                "seller_nip": parsed["seller"]["nip"],
+                "sku": "",
+                "ean": "",
+                "name": f"Faktura {parsed['doc_number']}",
+                "qty": 1,
+                "unit": "szt",
+                "unit_price_net": parsed["total_net"],
+                "vat_rate": 23.0,
+                "gross_total": parsed["total_gross"],
+            }
+        ]
+    return ParsedSource("ksef_fa3", "xml", f"KSeF {parsed['system_code']} XML", None, headers, rows, [])
+
+
 def parse_source(text: str, filename: str = "", delimiter: str | None = None) -> ParsedSource:
     stripped = text.lstrip("\ufeff \r\n\t")
     if not stripped:
         raise ImportFormatError("Plik jest pusty")
     lower_name = (filename or "").lower()
     if stripped.startswith("<") or lower_name.endswith(".xml"):
+        head_lower = stripped[:2000].lower()
+        if "<faktura" in head_lower and ("<podmiot1" in head_lower or "<fa>" in head_lower or "<fa " in head_lower):
+            return parse_ksef_fa3(stripped)
         if "jpk" in stripped[:600].lower() or "<pz" in stripped.lower() or "<wz" in stripped.lower() or "<rw" in stripped.lower():
             return parse_jpk_mag(stripped)
-        raise ImportFormatError("Nieobsługiwany format XML (oczekiwano JPK_MAG)")
+        raise ImportFormatError("Nieobsługiwany format XML (oczekiwano JPK_MAG lub KSeF FA(3))")
     if lower_name.endswith(".epp") or (stripped.startswith("[INFO]") and "[NAGLOWEK]" in stripped[:1500]):
         return parse_epp(stripped)
     if stripped[:1] in ("{", "["):
@@ -884,6 +934,12 @@ def _normalize_pos_rows(rows: list[dict], mapping: dict[str, str]) -> tuple[list
         price_val = round(float(parse_number(get_f("unit_price")) or 0.0), 2)
         raw_pay = fold(get_f("payment_method") or "card").strip()
         payment_method = PAYMENT_ALIASES.get(raw_pay, "card")
+        eparagon_kid = str(get_f("eparagon_kid") or "").strip()
+        raw_fmt = fold(get_f("receipt_format") or "").strip()
+        if eparagon_kid or raw_fmt in ("e_paragon", "eparagon", "e-paragon", "elektroniczny", "tak", "true", "1", "yes"):
+            receipt_format = "e_paragon"
+        else:
+            receipt_format = "paper"
         sold_at_raw = str(get_f("sold_at") or "").strip()
         sold_at = _parse_timestamp(sold_at_raw)
         normalized.append(
@@ -893,6 +949,8 @@ def _normalize_pos_rows(rows: list[dict], mapping: dict[str, str]) -> tuple[list
                 "register_code": str(get_f("register_code") or "").strip().upper(),
                 "cashier_name": str(get_f("cashier_name") or "").strip(),
                 "payment_method": payment_method,
+                "receipt_format": receipt_format,
+                "eparagon_kid": eparagon_kid,
                 "ean": ean,
                 "plu": plu,
                 "sku": sku,
@@ -1312,6 +1370,8 @@ def _commit_pos_sales(
                 source="pos_import",
                 receipt_no=receipt_no,
                 allow_clamp=True,
+                receipt_format=head.get("receipt_format", "paper"),
+                eparagon_kid=head.get("eparagon_kid", ""),
             )
             stock_anomalies.extend(anomalies)
             receipts_imported += 1
@@ -1458,6 +1518,22 @@ def commit(
 ) -> dict:
     parsed = parse_source(raw_text, filename=filename, delimiter=delimiter)
     kind = import_kind or parsed.import_kind
+    if kind == "ksef_fa3":
+        if shop_id is not None:
+            db.get_shop(conn, shop_id)
+            target_shop = int(shop_id)
+        else:
+            target_shop = db.active_shop_id(conn)
+        res = ksef.import_fa3_to_db(conn, target_shop, raw_text, doc_type="purchase")
+        return {
+            "import_kind": "ksef_fa3",
+            "duplicate": res["duplicate"],
+            "invoice": res["invoice"],
+            "matched_items": res["matched_items"],
+            "total_items": res["total_items"],
+            "warnings": [],
+            "shop_id": target_shop,
+        }
     if kind == "jpk_mag":
         return _commit_jpk_mag(conn, parsed, target_shop_id=shop_id)
     if kind == "pos_sales":

@@ -4,7 +4,7 @@ import { api, qs } from '../api.js';
 import { consumeIntent, emit } from '../store.js';
 import { INVOICE_STATUS, INVOICE_TYPE, PAYMENT, statusBadge as labelStatus } from '../labels.js';
 import { badge, statusBadge, statusMeta, statPill, pageHeader, shopTag, emptyState, loadingState, errorState, paginationBar, toast, toastError } from '../ui.js';
-import { openConfirmInvoiceReceiveModal } from '../modals.js';
+import { openConfirmInvoiceReceiveModal, openKsefModal, openKsefSendResultModal, openAccountingExportModal } from '../modals.js';
 
 const state = {
   q: '',
@@ -79,6 +79,35 @@ export default {
         await api.patch(`/invoices/${inv.id}`, payload);
         emit('data-changed');
         toast(msg, 'ok');
+      } catch (err) {
+        toastError(err);
+      }
+    }
+
+    async function verifyVat(inv) {
+      try {
+        const res = await api.post(`/invoices/${inv.id}/verify-vat`, {});
+        if (res?.ok) {
+          emit('data-changed');
+          const statusLabel = res.vat_check_status === 'verified_account_ok'
+            ? 'Biała Lista OK (konto zweryfikowane)'
+            : res.vat_check_status === 'verified_account_mismatch'
+              ? 'Uwaga: konto bankowe nie jest na Białej Liście'
+              : `Biała Lista MF: ${res.subject?.status_vat || res.vat_check_status}`;
+          toast(statusLabel, res.vat_check_status === 'verified_account_mismatch' ? 'crit' : 'ok');
+        } else {
+          toast(res?.error || 'Nie udało się sprawdzić Białej Listy MF', 'crit');
+        }
+      } catch (err) {
+        toastError(err);
+      }
+    }
+
+    async function sendToKsef(inv, offlineMode = false) {
+      try {
+        const res = await api.post(`/invoices/${inv.id}/ksef-send`, { offline_mode: offlineMode });
+        emit('data-changed');
+        openKsefSendResultModal(res);
       } catch (err) {
         toastError(err);
       }
@@ -217,7 +246,8 @@ export default {
                   inv.sale_date && h('span', null, `Sprzedaż: ${fmt.date(inv.sale_date)}`),
                   pay && h('span', null, `Płatność: ${pay}`),
                   inv.bank_account && h('span', null, `Konto: ${inv.bank_account}`),
-                  inv.linked_receipt_id && badge(`Powiązane PZ #${inv.linked_receipt_id}`, 'ok')
+                  inv.linked_receipt_id && badge(`Powiązane PZ #${inv.linked_receipt_id}`, 'ok'),
+                  inv.vat_request_id && badge(`ID MF: ${inv.vat_request_id}`, inv.vat_check_status === 'verified_account_mismatch' ? 'crit' : 'ok')
                 ),
                 h(
                   'div',
@@ -232,6 +262,37 @@ export default {
                       },
                       icon('inbox', 13),
                       'Przyjmij towar (PZ)'
+                    ),
+                  inv.counterparty_nip &&
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        class: 'btn btn-ghost btn-sm',
+                        onclick: () => verifyVat(inv)
+                      },
+                      icon('check', 13),
+                      'Biała Lista'
+                    ),
+                  h(
+                    'a',
+                    {
+                      class: 'btn btn-ghost btn-sm',
+                      href: `/api/invoices/${inv.id}/fa3-xml`
+                    },
+                    icon('fileText', 13),
+                    'FA(3) XML'
+                  ),
+                  inv.doc_type === 'sale' &&
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        class: 'btn btn-soft btn-sm',
+                        onclick: () => sendToKsef(inv, true)
+                      },
+                      icon('send', 13),
+                      'KSeF / offline24'
                     ),
                   h(
                     'button',
@@ -305,10 +366,21 @@ export default {
                 h('span', { class: 'inv-doc-ic', 'aria-hidden': 'true' }, icon('file', 15)),
                 h('span', { class: 'inv-doc-no num' }, inv.doc_number),
                 badge(dt.short || dt.label, dt.tone),
+                inv.ksef_status &&
+                  badge(
+                    inv.ksef_status === 'offline24' ? 'offline24' : 'KSeF',
+                    inv.ksef_status === 'error' ? 'crit' : 'accent'
+                  ),
+                inv.vat_check_status &&
+                  badge(
+                    inv.vat_check_status === 'verified_account_mismatch' ? 'Konto!' : 'VAT OK',
+                    inv.vat_check_status === 'verified_account_mismatch' ? 'crit' : 'ok',
+                    inv.vat_check_status === 'verified_account_mismatch' ? 'alertTriangle' : 'check'
+                  ),
                 h(
                   'div',
                   { class: 'inv-party' },
-                  h('span', { class: 'inv-party-name' }, inv.counterparty),
+                  h('span', { class: 'inv-party-name', title: inv.counterparty }, inv.counterparty),
                   inv.counterparty_nip && h('span', { class: 'inv-party-nip num' }, `NIP ${inv.counterparty_nip}`)
                 ),
                 shopTag(inv.shop_name),
@@ -353,7 +425,11 @@ export default {
       iconName: 'fileText',
       tone: 'warn',
       title: 'Faktury i zwroty',
-      statsSlot: pulseEl
+      statsSlot: pulseEl,
+      actions: [
+        h('button', { type: 'button', class: 'btn btn-soft btn-sm', onclick: () => openKsefModal() }, icon('send', 13), 'KSeF 2.0'),
+        h('button', { type: 'button', class: 'btn btn-sm', onclick: () => openAccountingExportModal() }, icon('upload', 13), 'Eksport dla księgowej')
+      ]
     });
 
     const filterBar = h(
