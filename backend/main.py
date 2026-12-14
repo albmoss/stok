@@ -1,0 +1,502 @@
+import mimetypes
+import sqlite3
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal
+
+import uvicorn
+from fastapi import APIRouter, Depends, FastAPI, Query, Request
+from fastapi.responses import FileResponse, JSONResponse
+from starlette.concurrency import run_in_threadpool
+
+from . import categorizer, db, forecast, normalizer, outbox, queries, samples
+from .config import FRONTEND_DIR, get_settings
+from .schemas import (
+    AutoCategorizeRequest,
+    BulkCategoryRequest,
+    ImportCommit,
+    ImportPreviewText,
+    InvoiceCreate,
+    InvoicePatch,
+    LoadSample,
+    OrderCreate,
+    OrderStatusPatch,
+    ProductCreate,
+    ProductUpdate,
+    ReceiptCreate,
+    RefillOrderCreate,
+    RegisterCreate,
+    SaleCreate,
+    SalesRepCreate,
+    SampleKey,
+    ShopSwitch,
+    StockPatch,
+    SupplierCreate,
+)
+
+for _type, _ext in (
+    ("application/javascript", ".js"),
+    ("application/javascript", ".mjs"),
+    ("text/css", ".css"),
+    ("image/svg+xml", ".svg"),
+    ("application/json", ".json"),
+    ("font/woff2", ".woff2"),
+    ("application/manifest+json", ".webmanifest"),
+):
+    mimetypes.add_type(_type, _ext)
+
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024
+
+api = APIRouter(prefix="/api")
+
+
+def get_conn(request: Request):
+    conn = db.connect(request.app.state.db_path)
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+Conn = Depends(get_conn)
+
+
+def active(conn: sqlite3.Connection) -> int:
+    return db.active_shop_id(conn)
+
+
+def _wake_outbox(request: Request) -> None:
+    worker = getattr(request.app.state, "outbox_worker", None)
+    if worker is not None:
+        worker.wake()
+
+
+@api.get("/health")
+def health():
+    return {"status": "ok", "version": "0.2.0"}
+
+
+@api.get("/shops")
+def shops(conn=Conn):
+    return queries.list_shops(conn)
+
+
+@api.post("/shops/switch")
+def switch_shop(body: ShopSwitch, conn=Conn):
+    with db.transaction(conn):
+        db.set_active_shop(conn, body.shop_id)
+    return {"active_shop_id": body.shop_id, "shop": queries.shop_dict(conn, body.shop_id)}
+
+
+@api.post("/shops/load-sample")
+def load_sample(body: LoadSample, request: Request, conn=Conn):
+    shop_id = samples.load_sample(conn, body.sample_key)
+    _wake_outbox(request)
+    return {"active_shop_id": shop_id, "shop": queries.shop_dict(conn, shop_id), "stats": queries.shop_stats(conn, shop_id)}
+
+
+@api.get("/dashboard")
+def dashboard(conn=Conn):
+    return queries.dashboard(conn, active(conn))
+
+
+@api.get("/products")
+def products(
+    q: str = "",
+    category: str = "",
+    brand: str = "",
+    supplier_id: int | None = None,
+    stock_filter: Literal["all", "low", "out", "uncategorized"] = "all",
+    sort: Literal["urgency", "name", "stock_asc", "stock_desc", "sales_desc"] = "urgency",
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=200),
+    conn=Conn,
+):
+    return queries.list_products(
+        conn,
+        active(conn),
+        q=q,
+        category=category,
+        brand=brand,
+        supplier_id=supplier_id,
+        stock_filter=stock_filter,
+        sort=sort,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@api.post("/products", status_code=201)
+def create_product(body: ProductCreate, request: Request, conn=Conn):
+    shop_id = active(conn)
+    product_id = db.create_product(conn, shop_id, body.model_dump())
+    _wake_outbox(request)
+    return {"item": queries.get_product(conn, shop_id, product_id)}
+
+
+@api.post("/products/auto-categorize")
+def auto_categorize_products(body: AutoCategorizeRequest, request: Request, conn=Conn):
+    res = categorizer.auto_categorize_shop(conn, active(conn), dry_run=body.dry_run, only_uncategorized=body.only_uncategorized)
+    if not body.dry_run and res["categorized_count"] > 0:
+        _wake_outbox(request)
+    return res
+
+
+@api.post("/products/bulk-category")
+def bulk_category_products(body: BulkCategoryRequest, request: Request, conn=Conn):
+    updated = db.bulk_update_category(conn, active(conn), body.product_ids, body.category, body.subcategory)
+    _wake_outbox(request)
+    return {"updated_count": updated, "category": body.category.strip()}
+
+
+@api.put("/products/{product_id}")
+def update_product(product_id: int, body: ProductUpdate, conn=Conn):
+    shop_id = active(conn)
+    db.update_product(conn, shop_id, product_id, body.model_dump(exclude_unset=True))
+    return {"item": queries.get_product(conn, shop_id, product_id)}
+
+
+@api.patch("/products/{product_id}/stock")
+def patch_stock(product_id: int, body: StockPatch, request: Request, conn=Conn):
+    shop_id = active(conn)
+    db.adjust_stock(conn, shop_id, product_id, body.delta, body.set_qty, body.reason)
+    _wake_outbox(request)
+    return {"item": queries.get_product(conn, shop_id, product_id)}
+
+
+@api.delete("/products/{product_id}")
+def delete_product(product_id: int, conn=Conn):
+    db.delete_product(conn, active(conn), product_id)
+    return {"deleted": True, "id": product_id}
+
+
+@api.get("/suppliers")
+def suppliers(conn=Conn):
+    return queries.list_suppliers(conn, active(conn))
+
+
+@api.post("/suppliers", status_code=201)
+def create_supplier(body: SupplierCreate, request: Request, conn=Conn):
+    shop_id = active(conn)
+    supplier_id = db.create_supplier(conn, shop_id, body.model_dump())
+    _wake_outbox(request)
+    return {"item": queries.get_supplier(conn, shop_id, supplier_id)}
+
+
+@api.get("/sales-reps")
+def sales_reps(conn=Conn):
+    return queries.list_sales_reps(conn, active(conn))
+
+
+@api.post("/sales-reps", status_code=201)
+def create_sales_rep(body: SalesRepCreate, request: Request, conn=Conn):
+    shop_id = active(conn)
+    rep_id = db.create_sales_rep(conn, shop_id, body.model_dump())
+    _wake_outbox(request)
+    return {"item": queries.get_sales_rep(conn, shop_id, rep_id)}
+
+
+@api.get("/orders")
+def orders(order_type: Literal["all", "supplier", "customer"] = "all", status: str = "", conn=Conn):
+    return queries.list_orders(conn, active(conn), order_type, status)
+
+
+@api.post("/orders", status_code=201)
+def create_order(body: OrderCreate, request: Request, conn=Conn):
+    shop_id = active(conn)
+    order_id = db.create_order(
+        conn,
+        shop_id,
+        body.order_type,
+        [i.model_dump() for i in body.items],
+        counterparty_name=body.counterparty_name,
+        supplier_id=body.supplier_id,
+        sales_rep_id=body.sales_rep_id,
+        expected_date=body.expected_date,
+        notes=body.notes,
+        status=body.status,
+    )
+    _wake_outbox(request)
+    return {"item": queries.get_order(conn, shop_id, order_id)}
+
+
+@api.post("/orders/from-refill", status_code=201)
+def create_order_from_refill(body: RefillOrderCreate, request: Request, conn=Conn):
+    shop_id = active(conn)
+    custom = [i.model_dump() for i in body.items] if body.items else None
+    order_id, subject, email = forecast.create_refill_order(conn, shop_id, body.supplier_id, custom_items=custom, status=body.status)
+    _wake_outbox(request)
+    return {"order": queries.get_order(conn, shop_id, order_id), "email_subject": subject, "email_body": email}
+
+
+@api.patch("/orders/{order_id}/status")
+def order_status(order_id: int, body: OrderStatusPatch, request: Request, conn=Conn):
+    shop_id = active(conn)
+    db.set_order_status(conn, shop_id, order_id, body.status)
+    _wake_outbox(request)
+    return {"item": queries.get_order(conn, shop_id, order_id)}
+
+
+@api.delete("/orders/{order_id}")
+def delete_order(order_id: int, conn=Conn):
+    db.delete_order(conn, active(conn), order_id)
+    return {"deleted": True, "id": order_id}
+
+
+@api.get("/receipts")
+def receipts(conn=Conn):
+    return queries.list_receipts(conn, active(conn))
+
+
+@api.post("/receipts", status_code=201)
+def create_receipt(body: ReceiptCreate, request: Request, conn=Conn):
+    shop_id = active(conn)
+    receipt_id = db.create_receipt(
+        conn,
+        shop_id,
+        [i.model_dump() for i in body.items],
+        supplier_id=body.supplier_id,
+        doc_number=body.doc_number,
+        notes=body.notes,
+    )
+    _wake_outbox(request)
+    return {"item": queries.get_receipt(conn, shop_id, receipt_id)}
+
+
+@api.get("/pos/registers")
+def pos_registers(conn=Conn):
+    return queries.list_registers(conn, active(conn))
+
+
+@api.post("/pos/registers", status_code=201)
+def create_pos_register(body: RegisterCreate, request: Request, conn=Conn):
+    shop_id = active(conn)
+    reg_id = db.create_register(conn, shop_id, body.model_dump())
+    _wake_outbox(request)
+    return {"item": queries.get_register(conn, shop_id, reg_id)}
+
+
+@api.get("/sales")
+def sales(
+    days: int = Query(default=30, ge=1, le=366),
+    register_id: int | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=200),
+    conn=Conn,
+):
+    return queries.list_sales(conn, active(conn), days=days, register_id=register_id, page=page, page_size=page_size)
+
+
+@api.post("/sales", status_code=201)
+def create_sale(body: SaleCreate, request: Request, conn=Conn):
+    shop_id = active(conn)
+    sale_id, _ = db.create_sale(
+        conn,
+        shop_id,
+        [i.model_dump() for i in body.items],
+        payment_method=body.payment_method,
+        sold_at=body.sold_at,
+        register_id=body.register_id,
+        cashier_name=body.cashier_name,
+        source="manual",
+    )
+    _wake_outbox(request)
+    return {"item": queries.get_sale(conn, shop_id, sale_id)}
+
+
+@api.get("/invoices")
+def invoices(doc_type: Literal["all", "purchase", "sale", "return"] = "all", status: str = "", conn=Conn):
+    return queries.list_invoices(conn, active(conn), doc_type=doc_type, status=status)
+
+
+@api.post("/invoices", status_code=201)
+def create_invoice(body: InvoiceCreate, request: Request, conn=Conn):
+    shop_id = active(conn)
+    invoice_id = db.create_invoice(
+        conn,
+        shop_id,
+        body.doc_type,
+        body.counterparty,
+        counterparty_nip=body.counterparty_nip,
+        ksef_number=body.ksef_number,
+        supplier_id=body.supplier_id,
+        issue_date=body.issue_date,
+        sale_date=body.sale_date,
+        due_date=body.due_date,
+        payment_method=body.payment_method,
+        bank_account=body.bank_account,
+        total_net=body.total_net,
+        vat_rate=body.vat_rate,
+        status=body.status,
+        notes=body.notes,
+        items=[i.model_dump() for i in body.items or []],
+        auto_create_receipt=body.auto_create_receipt,
+    )
+    _wake_outbox(request)
+    return {"item": queries.get_invoice(conn, shop_id, invoice_id)}
+
+
+@api.post("/invoices/{invoice_id}/receive-pz")
+def invoice_receive_pz(invoice_id: int, request: Request, conn=Conn):
+    shop_id = active(conn)
+    inv_id, rec_id = db.receive_invoice_pz(conn, shop_id, invoice_id)
+    _wake_outbox(request)
+    return {"invoice": queries.get_invoice(conn, shop_id, inv_id), "receipt": queries.get_receipt(conn, shop_id, rec_id)}
+
+
+@api.patch("/invoices/{invoice_id}")
+def patch_invoice(invoice_id: int, body: InvoicePatch, request: Request, conn=Conn):
+    shop_id = active(conn)
+    db.update_invoice(conn, shop_id, invoice_id, status=body.status, accounting_exported=body.accounting_exported)
+    _wake_outbox(request)
+    return {"item": queries.get_invoice(conn, shop_id, invoice_id)}
+
+
+@api.get("/import/sample-files")
+def import_sample_files():
+    samples.ensure_sample_files()
+    return {"files": samples.SAMPLE_FILES}
+
+
+@api.get("/import/profiles")
+def import_profiles(conn=Conn):
+    return normalizer.list_profiles(conn)
+
+
+@api.post("/import/preview")
+async def import_preview(request: Request):
+    content_type = request.headers.get("content-type", "")
+    delimiter = None
+    if content_type.startswith("multipart/form-data"):
+        form = await request.form()
+        upload = form.get("file")
+        if upload is None or not hasattr(upload, "read"):
+            raise db.InputError("Brak pliku w polu file")
+        data = await upload.read()
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise db.InputError("Plik jest większy niż 15 MB")
+        if not data.strip():
+            raise db.InputError("Plik jest pusty")
+        text, encoding = normalizer.decode_bytes(data)
+        filename = upload.filename or "import"
+        delimiter = form.get("delimiter") or None
+    else:
+        try:
+            body = ImportPreviewText.model_validate(await request.json())
+        except ValueError as exc:
+            raise db.InputError("Wyślij plik w polu file albo JSON z raw_text i filename") from exc
+        text, encoding, filename, delimiter = body.raw_text, "utf-8", body.filename, body.delimiter
+    return await run_in_threadpool(_preview, request.app.state.db_path, text, filename, encoding, delimiter)
+
+
+def _preview(db_path: Path, text: str, filename: str, encoding: str, delimiter: str | None) -> dict:
+    conn = db.connect(db_path)
+    try:
+        return normalizer.preview(conn, text, filename=filename, encoding=encoding, delimiter=delimiter)
+    finally:
+        conn.close()
+
+
+@api.post("/import/preview-sample")
+def import_preview_sample(body: SampleKey, conn=Conn):
+    samples.ensure_sample_files()
+    path = samples.sample_file_path(body.key)
+    if not path.exists():
+        raise db.NotFoundError(f"Brak pliku {path.name}")
+    text, encoding = normalizer.decode_bytes(path.read_bytes())
+    return normalizer.preview(conn, text, filename=path.name, encoding=encoding)
+
+
+@api.post("/import/commit")
+def import_commit(body: ImportCommit, request: Request, conn=Conn):
+    res = normalizer.commit(
+        conn,
+        body.raw_text,
+        filename=body.filename,
+        import_kind=body.import_kind,
+        mapping=body.mapping,
+        mode=body.mode,
+        delimiter=body.delimiter,
+        shop_name=body.shop_name,
+        register_id=body.register_id,
+        save_profile_name=body.save_profile_name,
+        encoding=body.encoding,
+    )
+    _wake_outbox(request)
+    return res
+
+
+@api.get("/events")
+def events(limit: int = Query(default=30, ge=1, le=200), conn=Conn):
+    return outbox.list_events(conn, active(conn), limit=limit)
+
+
+def _error(status: int):
+    async def handler(request: Request, exc: Exception):
+        return JSONResponse(status_code=status, content={"detail": str(exc)})
+
+    return handler
+
+
+def _frontend_routes(app: FastAPI) -> None:
+    @app.get("/", include_in_schema=False)
+    def index():
+        index_file = app.state.frontend_dir / "index.html"
+        if index_file.is_file():
+            return FileResponse(index_file, headers={"Cache-Control": "no-cache"})
+        return JSONResponse({"app": "Stok", "status": "ok", "message": "Frontend not found, API is available under /api", "docs": "/docs"})
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def static_file(path: str):
+        if path.startswith("api/") or path == "api":
+            return JSONResponse(status_code=404, content={"detail": "Not Found"})
+        root = app.state.frontend_dir.resolve()
+        target = (root / path).resolve()
+        if root in target.parents and target.is_file():
+            return FileResponse(target, headers={"Cache-Control": "no-cache"})
+        index_file = root / "index.html"
+        if "." not in Path(path).name and index_file.is_file():
+            return FileResponse(index_file, headers={"Cache-Control": "no-cache"})
+        return JSONResponse(status_code=404, content={"detail": "Not Found"})
+
+
+def create_app(db_path: Path | str | None = None, frontend_dir: Path | str | None = None) -> FastAPI:
+    settings = get_settings()
+    path = Path(db_path) if db_path else settings.db_path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = db.connect(path)
+    try:
+        db.init_schema(conn)
+        samples.ensure_seeded(conn)
+    finally:
+        conn.close()
+
+    worker = outbox.OutboxWorker(path, poll_seconds=settings.outbox_poll_seconds)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        worker.start()
+        try:
+            yield
+        finally:
+            await worker.stop()
+
+    app = FastAPI(title="Stok", version="0.2.0", lifespan=lifespan)
+    app.state.db_path = path
+    app.state.frontend_dir = Path(frontend_dir) if frontend_dir else FRONTEND_DIR
+    app.state.outbox_worker = worker
+    app.add_exception_handler(db.NotFoundError, _error(404))
+    app.add_exception_handler(db.ConflictError, _error(409))
+    app.add_exception_handler(db.InputError, _error(400))
+    app.add_exception_handler(normalizer.ImportFormatError, _error(400))
+    app.add_exception_handler(sqlite3.IntegrityError, _error(409))
+    app.include_router(api)
+    _frontend_routes(app)
+    return app
+
+
+def run() -> None:
+    settings = get_settings()
+    app = create_app()
+    print(f"Stok v2: http://{settings.host}:{settings.port} (baza: {settings.db_path})")
+    uvicorn.run(app, host=settings.host, port=settings.port, log_level="info")

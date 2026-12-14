@@ -1,0 +1,86 @@
+﻿Nr_paragonu;Data_czas;Kasa;Kasjer;Platnosc;Kod_EAN;PLU;Nazwa;Ilosc;Cena_brutto;PTU
+K01/20261214/0001;2026-12-14 08:17:12;KASA-01;Piotr Zieliński;Karta;5901100005078;1507;Karma dla psa Przysmak Dentastix Chappi 800g;2;13,87;B
+K01/20261214/0001;2026-12-14 08:17:12;KASA-01;Piotr Zieliński;Karta;5901100003487;1348;Mąka i cukier Mąka żytnia Lubella 500g;1;4,15;C
+K01/20261214/0001;2026-12-14 08:17:12;KASA-01;Piotr Zieliński;Karta;5901100004729;1472;Włosy i jama ustna Płyn do płukania ust Colgate 75ml;1;13,08;A
+K01/20261214/0001;2026-12-14 08:17:12;KASA-01;Piotr Zieliński;Karta;5901100004781;1478;Włosy i jama ustna Szampon przeciwłupieżowy Pantene 400ml;2;15,40;A
+K01/20261214/0002;2026-12-14 08:34:12;KASA-01;Piotr Zieliński;BLIK;5901100002961;1296;Paluszki i orzeszki Migdały Lajkonik 140g;2;6,66;A
+K01/20261214/0002;2026-12-14 08:34:12;KASA-01;Piotr Zieliński;BLIK;5901100004156;1415;Akcesoria kuchenne Ręcznik papierowy Regina 30m;1;6,39;A
+K01/20261214/0002;2026-12-14 08:34:12;KASA-01;Piotr Zieliński;BLIK;5901100004026;1402;Warzywa mrożone Brokuły różyczki Hortex 450g;2;6,07;C
+K01/20261214/0002;2026-12-14 08:34:12;KASA-01;Piotr Zieliński;BLIK;5901100002411;1241;Herbata owocowa i ziołowa Zielona z cytryną Teekanne 20 tor.;1;6,92;A
+K01/20261214/0003;2026-12-14 09:51:12;KASA-01;Anna Kowalska;Karta;5901100001612;1161;Napój energetyczny Ultra White Red Bull 500ml;1;4,58;A
+K01/20261214/0003;2026-12-14 09:51:12;KASA-01;Anna Kowalska;Karta;5901100002466;1246;Kawa mielona Finezyjna Prima 500g;1;23,96;A
+K01/20261214/0004;2026-12-14 09:08:12;KASA-01;Piotr Zieliński;BLIK;5901100001742;1174;Napój gazowany Tonic Coca-Cola 850ml;1;5,14;A
+K01/20261214/0004;2026-12-14 09:08:12;KASA-01;Piotr Zieliński;BLIK;5901100002190;1219;Woda mineralna Lekko gazowana Cisowianka 1,5L;1;2,77;A
+K01/20261214/0004;2026-12-14 09:08:12;KASA-01;Piotr Zieliński;BLIK;5901100001926;1192;Napój owocowy i nektar Czarny bez Kubuś 250ml;1;4,91;A
+K01/20261214/0004;2026-12-14 09:08:12;KASA-01;Piotr Zieliński;BLIK;5901100004316;1431;Pranie Żel do koloru Vizir 22 szt.;1;25,51;A
+K01/20261214/0005;2026-12-14 09:25:12;KASA-01;Anna Kowalska;BLIK;5901100001889;1188;Izotonik Multifruit 4Move 750ml;1;4,87;A
+K01/20261214/0005;2026-12-14 09:25:12;KASA-01;Anna Kowalska;BLIK;5901100003012;1301;Dżemy i miody Dżem wiśniowy Łowicz 280g;2;6,98;B
+K01/20261214/0005;2026-12-14 09:25:12;KASA-01;Anna Kowalska;BLIK;5901100001636;1163;Napój gazowany Cytryna-Limonka Coca-Cola 1,5L;1;3,56;A
+K01/20261214/0005;2026-12-14 09:25:12;KASA-01;Anna Kowalska;BLIK;5901100002503;1250;Kawa mielona Mocca Fix MK Cafe 250g;1;20,88;A
+K01/20261214/0006;2026-12-14 10:42:12;KASA-01;Piotr Zieliński;BLIK;5901100004538;1453;Mycie i pielęgnacja Antyperspirant roll-on Dove 150ml;2;13,53;A
+K01/20261214/0006;2026-12-14 10:42:12;KASA-01;Piotr Zieliński;BLIK;5901100002039;1203;Napój owocowy i nektar Marchew-Malina Tarczyn 1L;1;4,81;A
+K01/20261214/0007;2026-12-14 10:59:12;KASA-01;Piotr Zieliński;Gotówka;5901100002206;1220;Woda mineralna Lekko gazowana Cisowianka 500ml;2;2,09;A
+K01/20261214/0007;2026-12-14 10:59:12;KASA-01;Piotr Zieliński;Gotówka;5901100002992;1299;Dżemy i miody Dżem truskawkowy Bartnik 280g;1;8,39;B
+K01/20261214/0008;2026-12-14 10:16:12;KASA-01;Piotr Zieliński;Karta;5901100004286;1428;Pranie Żel do koloru Ariel 1,8L;2;30,56;A
+K01/20261214/0008;2026-12-14 10:16:12;KASA-01;Piotr Zieliński;Karta;5901100004682;1468;Mycie i pielęgnacja Żel pod prysznic Palmolive 500ml;1;15,64;A
+K01/20261214/0008;2026-12-14 10:16:12;KASA-01;Piotr Zieliński;Karta;5901100002190;1219;Woda mineralna Lekko gazowana Cisowianka 1,5L;2;2,77;A
+K01/20261214/0008;2026-12-14 10:16:12;KASA-01;Piotr Zieliński;Karta;5901100001452;1145;Warzywa paczkowane Rukola myta Bronisze 500g;1;6,23;C
+K01/20261214/0009;2026-12-14 11:33:12;KASA-01;Piotr Zieliński;BLIK;5901100002817;1281;Chipsy i chrupki Fromage Pringles 165g;1;6,03;A
+K01/20261214/0009;2026-12-14 11:33:12;KASA-01;Piotr Zieliński;BLIK;5901100003104;1310;Ketchup i sosy Tysiąca wysp Roleski 700g;1;7,24;B
+K01/20261214/0009;2026-12-14 11:33:12;KASA-01;Piotr Zieliński;BLIK;5901100004101;1410;Akcesoria kuchenne Folia aluminiowa Jan Niezbędny 2 rol.;1;8,64;A
+K01/20261214/0009;2026-12-14 11:33:12;KASA-01;Piotr Zieliński;BLIK;5901100004378;1437;Sprzątanie Płyn do podłóg Ajax 750ml;1;9,10;A
+K01/20261214/0010;2026-12-14 11:50:12;KASA-01;Anna Kowalska;BLIK;5901100003340;1334;Przetwory warzywne Passata pomidorowa Dawtona 700g;1;5,85;B
+K01/20261214/0010;2026-12-14 11:50:12;KASA-01;Anna Kowalska;BLIK;5901100002565;1256;Kawa ziarnista Crema e Aroma Dallmayr 500g;1;63,75;A
+K01/20261214/0010;2026-12-14 11:50:12;KASA-01;Anna Kowalska;BLIK;5901100002626;1262;Baton i wafel Classic Mars 50g;1;3,46;A
+K01/20261214/0010;2026-12-14 11:50:12;KASA-01;Anna Kowalska;BLIK;5901100004545;1454;Mycie i pielęgnacja Antyperspirant roll-on Nivea 500ml;1;14,22;A
+K01/20261214/0011;2026-12-14 11:07:12;KASA-01;Piotr Zieliński;BLIK;5901100002565;1256;Kawa ziarnista Crema e Aroma Dallmayr 500g;2;63,75;A
+K01/20261214/0011;2026-12-14 11:07:12;KASA-01;Piotr Zieliński;BLIK;5901100004958;1495;Karma dla kota Saszetka wołowina Purina 85g;2;4,57;B
+K01/20261214/0011;2026-12-14 11:07:12;KASA-01;Piotr Zieliński;BLIK;5901100001414;1141;Warzywa paczkowane Pieczarki białe Fit&Easy 500g;2;5,95;C
+K01/20261214/0011;2026-12-14 11:07:12;KASA-01;Piotr Zieliński;BLIK;5901100002213;1221;Woda mineralna Mocno gazowana Żywiec Zdrój 1,5L;2;3,23;A
+K01/20261214/0012;2026-12-14 12:24:12;KASA-01;Piotr Zieliński;Gotówka;5901100002374;1237;Herbata owocowa i ziołowa Malina Irving 20 tor.;1;5,11;A
+K01/20261214/0012;2026-12-14 12:24:12;KASA-01;Piotr Zieliński;Gotówka;5901100001643;1164;Napój gazowany Cytryna-Limonka Fanta 1,5L;1;4,89;A
+K01/20261214/0012;2026-12-14 12:24:12;KASA-01;Piotr Zieliński;Gotówka;5901100000059;1005;Jogurt naturalny Klasyczny Bakoma 150g;1;3,79;C
+K01/20261214/0013;2026-12-14 12:41:12;KASA-01;Piotr Zieliński;Karta;5901100004941;1494;Karma dla kota Saszetka drób Whiskas 1,4kg;1;5,81;B
+K01/20261214/0013;2026-12-14 12:41:12;KASA-01;Piotr Zieliński;Karta;5901100001988;1198;Napój owocowy i nektar Jabłko-Wiśnia Tarczyn 1L;1;5,26;A
+K01/20261214/0013;2026-12-14 12:41:12;KASA-01;Piotr Zieliński;Karta;5901100001469;1146;Warzywa paczkowane Rukola myta Fit&Easy 100g;2;5,31;C
+K01/20261214/0013;2026-12-14 12:41:12;KASA-01;Piotr Zieliński;Karta;5901100002640;1264;Baton i wafel Classic Snickers 50g;1;2,80;A
+K01/20261214/0014;2026-12-14 12:58:12;KASA-01;Piotr Zieliński;BLIK;5901100003012;1301;Dżemy i miody Dżem wiśniowy Łowicz 280g;2;6,98;B
+K01/20261214/0014;2026-12-14 12:58:12;KASA-01;Piotr Zieliński;BLIK;5901100004842;1484;Karma dla kota Karma sucha kurczak Purina 340g;1;5,25;B
+K01/20261214/0014;2026-12-14 12:58:12;KASA-01;Piotr Zieliński;BLIK;5901100004446;1444;Zmywanie Płyn do naczyń Mięta Ludwik 900ml;1;11,57;A
+K01/20261214/0015;2026-12-14 13:15:12;KASA-01;Piotr Zieliński;Gotówka;5901100002404;1240;Herbata owocowa i ziołowa Rumianek Teekanne 20 tor.;2;8,24;A
+K01/20261214/0015;2026-12-14 13:15:12;KASA-01;Piotr Zieliński;Gotówka;5901100003838;1383;Frytki i dania Pierogi z mięsem Virtu 450g;2;10,62;C
+K01/20261214/0016;2026-12-14 13:32:12;KASA-01;Piotr Zieliński;Gotówka;5901100005153;1515;Karma dla psa Puszka wołowina Pedigree 400g;1;8,54;B
+K01/20261214/0016;2026-12-14 13:32:12;KASA-01;Piotr Zieliński;Gotówka;5901100004507;1450;Artykuły papierowe Papier toaletowy 3-warstwowy Foxy 8 rol.;2;13,41;A
+K01/20261214/0017;2026-12-14 13:49:12;KASA-01;Anna Kowalska;Gotówka;5901100001506;1150;Warzywa paczkowane Szpinak baby Fit&Easy 500g;1;5,83;C
+K01/20261214/0017;2026-12-14 13:49:12;KASA-01;Anna Kowalska;Gotówka;5901100002046;1204;Napój owocowy i nektar Marchew-Malina Tarczyn 250ml;1;4,48;A
+K01/20261214/0017;2026-12-14 13:49:12;KASA-01;Anna Kowalska;Gotówka;5901100001025;1102;Polędwica i salami Sopocka Tarczyński 100g;2;6,58;C
+K01/20261214/0017;2026-12-14 13:49:12;KASA-01;Anna Kowalska;Gotówka;5901100004576;1457;Mycie i pielęgnacja Dezodorant spray Dove 500ml;1;12,35;A
+K01/20261214/0018;2026-12-14 14:06:12;KASA-01;Piotr Zieliński;Karta;5901100000493;1049;Bułka Z ziarnami Kłos 80g;1;0,77;C
+K01/20261214/0018;2026-12-14 14:06:12;KASA-01;Piotr Zieliński;Karta;5901100002473;1247;Kawa mielona Kronung MK Cafe 250g;2;17,27;A
+K01/20261214/0019;2026-12-14 14:23:12;KASA-01;Anna Kowalska;BLIK;5901100004248;1424;Pranie Proszek Universal Persil 1,8L;1;24,55;A
+K01/20261214/0019;2026-12-14 14:23:12;KASA-01;Anna Kowalska;BLIK;5901100001391;1139;Warzywa paczkowane Pieczarki białe Bronisze 500g;1;5,44;C
+K01/20261214/0019;2026-12-14 14:23:12;KASA-01;Anna Kowalska;BLIK;5901100003333;1333;Przetwory warzywne Passata pomidorowa Bonduelle 700g;1;5,59;B
+K01/20261214/0019;2026-12-14 14:23:12;KASA-01;Anna Kowalska;BLIK;5901100004026;1402;Warzywa mrożone Brokuły różyczki Hortex 450g;2;6,07;C
+K01/20261214/0020;2026-12-14 14:40:12;KASA-01;Piotr Zieliński;Gotówka;5901100000035;1003;Jogurt naturalny Gęsty Piątnica 400g;1;4,02;C
+K01/20261214/0020;2026-12-14 14:40:12;KASA-01;Piotr Zieliński;Gotówka;5901100003579;1357;Przyprawy i oleje Papryka słodka Kujawski 20g;2;4,89;C
+K01/20261214/0021;2026-12-14 15:57:12;KASA-01;Piotr Zieliński;BLIK;5901100003852;1385;Frytki i dania Pizza Quattro Formaggi Aviko 750g;1;10,75;C
+K01/20261214/0021;2026-12-14 15:57:12;KASA-01;Piotr Zieliński;BLIK;5901100002954;1295;Paluszki i orzeszki Migdały Felix 150g;1;6,75;A
+K01/20261214/0021;2026-12-14 15:57:12;KASA-01;Piotr Zieliński;BLIK;5901100002589;1258;Kawa ziarnista Crema e Aroma Lavazza 500g;2;52,78;A
+K01/20261214/0021;2026-12-14 15:57:12;KASA-01;Piotr Zieliński;BLIK;5901100000707;1070;Wypieki słodkie Chałka z kruszonką Kłos 90g;2;3,26;C
+K01/20261214/0022;2026-12-14 15:14:12;KASA-01;Piotr Zieliński;BLIK;5901100002299;1229;Herbata czarna Earl Grey Tetley 25 tor.;2;12,23;A
+K01/20261214/0022;2026-12-14 15:14:12;KASA-01;Piotr Zieliński;BLIK;5901100000844;1084;Kabanosy Z serem Morliny 95g;1;7,02;C
+K01/20261214/0023;2026-12-14 15:31:12;KASA-01;Piotr Zieliński;BLIK;5901100002268;1226;Herbata czarna Ceylon Gold Saga 50 tor.;1;11,52;A
+K01/20261214/0023;2026-12-14 15:31:12;KASA-01;Piotr Zieliński;BLIK;5901100004323;1432;Pranie Żel do koloru Vizir 30 szt.;1;31,36;A
+K01/20261214/0023;2026-12-14 15:31:12;KASA-01;Piotr Zieliński;BLIK;5901100002824;1282;Chipsy i chrupki Papryka Crunchips 130g;1;6,53;A
+K01/20261214/0023;2026-12-14 15:31:12;KASA-01;Piotr Zieliński;BLIK;5901100002077;1207;Napój owocowy i nektar Marchew-Malina Tymbark 300ml;1;3,56;A
+K01/20261214/0024;2026-12-14 16:48:12;KASA-01;Piotr Zieliński;Karta;5901100000271;1027;Serek wiejski Naturalny Piątnica 200g;1;2,78;C
+K01/20261214/0024;2026-12-14 16:48:12;KASA-01;Piotr Zieliński;Karta;5901100003470;1347;Mąka i cukier Mąka tortowa Lubella 1kg;1;5,26;C
+K01/20261214/0025;2026-12-14 16:05:12;KASA-01;Anna Kowalska;Karta;5901100002596;1259;Kawa ziarnista Crema e Aroma Tchibo 500g;1;59,02;A
+K01/20261214/0025;2026-12-14 16:05:12;KASA-01;Anna Kowalska;Karta;5901100003661;1366;Ryż i kasza Kasza gryczana Sonko 1kg;1;5,69;C
+K01/20261214/0025;2026-12-14 16:05:12;KASA-01;Anna Kowalska;Karta;5901100002466;1246;Kawa mielona Finezyjna Prima 500g;1;23,96;A
+K01/20261214/0025;2026-12-14 16:05:12;KASA-01;Anna Kowalska;Karta;5901100004873;1487;Karma dla kota Karma sucha sterylizowane Felix 85g;1;4,23;B
+K01/20261214/0026;2026-12-14 16:22:12;KASA-01;Piotr Zieliński;Gotówka;5901100003326;1332;Przetwory warzywne Ogórki konserwowe Dawtona 700g;1;6,44;B
+K01/20261214/0026;2026-12-14 16:22:12;KASA-01;Piotr Zieliński;Gotówka;5901100000813;1081;Kabanosy Exclusive wieprzowe Morliny 95g;2;9,04;C
+K01/20261214/0027;2026-12-14 14:21:05;KASA-01;Anna Kowalska;Karta;2701112007502;;Wędliny na wagę Baleron wędzony luz Sokołów 1kg;0,750;35,61;C
+K01/20261214/0028;2026-12-14 14:22:05;KASA-01;Anna Kowalska;Karta;2701113012406;;Wędliny na wagę Szynka wiejska luz Kresy 1kg;1,240;56,47;C
+K01/20261214/0029;2026-12-14 16:05:33;KASA-01;Piotr Zieliński;Gotówka;5909999888771;9999;Nieznany towar testowy;1;9,99;A

@@ -1,0 +1,1344 @@
+import json
+import sqlite3
+from collections import defaultdict
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS shops (
+    id INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS suppliers (
+    id INTEGER PRIMARY KEY,
+    shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    nip TEXT NOT NULL DEFAULT '',
+    email TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
+    lead_time_days INTEGER NOT NULL DEFAULT 3 CHECK (lead_time_days >= 0),
+    delivery_days TEXT NOT NULL DEFAULT '',
+    cutoff_hour TEXT NOT NULL DEFAULT '',
+    min_order_pln REAL NOT NULL DEFAULT 0 CHECK (min_order_pln >= 0),
+    payment_terms_days INTEGER NOT NULL DEFAULT 14 CHECK (payment_terms_days >= 0),
+    notes TEXT NOT NULL DEFAULT '',
+    UNIQUE (shop_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS sales_reps (
+    id INTEGER PRIMARY KEY,
+    shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+    full_name TEXT NOT NULL,
+    brand_scope TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
+    email TEXT NOT NULL DEFAULT '',
+    visit_day TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_sales_reps_supplier ON sales_reps(supplier_id);
+CREATE INDEX IF NOT EXISTS ix_sales_reps_shop ON sales_reps(shop_id);
+
+CREATE TABLE IF NOT EXISTS products (
+    id INTEGER PRIMARY KEY,
+    shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    sku TEXT NOT NULL,
+    ean TEXT,
+    plu TEXT,
+    name TEXT NOT NULL,
+    brand TEXT NOT NULL DEFAULT '',
+    manufacturer TEXT NOT NULL DEFAULT '',
+    variant_size TEXT NOT NULL DEFAULT '',
+    pack_size INTEGER NOT NULL DEFAULT 1 CHECK (pack_size >= 1),
+    category TEXT NOT NULL DEFAULT 'Bez kategorii',
+    subcategory TEXT NOT NULL DEFAULT '',
+    unit TEXT NOT NULL DEFAULT 'szt',
+    purchase_price REAL NOT NULL DEFAULT 0 CHECK (purchase_price >= 0),
+    sell_price REAL NOT NULL DEFAULT 0 CHECK (sell_price >= 0),
+    vat_rate REAL NOT NULL DEFAULT 23 CHECK (vat_rate >= 0 AND vat_rate <= 100),
+    ptu_letter TEXT NOT NULL DEFAULT 'A',
+    stock_qty REAL NOT NULL DEFAULT 0 CHECK (stock_qty >= 0),
+    min_stock REAL NOT NULL DEFAULT 0 CHECK (min_stock >= 0),
+    shelf_life_days INTEGER,
+    supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
+    sales_rep_id INTEGER REFERENCES sales_reps(id) ON DELETE SET NULL,
+    weight_kg REAL,
+    volume_l REAL,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (shop_id, sku)
+);
+CREATE INDEX IF NOT EXISTS ix_products_shop_cat ON products(shop_id, active, category);
+CREATE INDEX IF NOT EXISTS ix_products_shop_sup ON products(shop_id, active, supplier_id);
+CREATE INDEX IF NOT EXISTS ix_products_shop_brand ON products(shop_id, active, brand);
+CREATE INDEX IF NOT EXISTS ix_products_shop_ean ON products(shop_id, ean);
+CREATE INDEX IF NOT EXISTS ix_products_shop_plu ON products(shop_id, plu);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS products_fts USING fts5(
+    name,
+    brand,
+    manufacturer,
+    sku,
+    ean,
+    plu,
+    category,
+    subcategory,
+    content='products',
+    content_rowid='id',
+    tokenize='unicode61 remove_diacritics 2'
+);
+
+CREATE TRIGGER IF NOT EXISTS products_ai AFTER INSERT ON products BEGIN
+    INSERT INTO products_fts(rowid, name, brand, manufacturer, sku, ean, plu, category, subcategory)
+    VALUES (new.id, new.name, new.brand, new.manufacturer, new.sku, COALESCE(new.ean, ''), COALESCE(new.plu, ''), new.category, new.subcategory);
+END;
+
+CREATE TRIGGER IF NOT EXISTS products_ad AFTER DELETE ON products BEGIN
+    INSERT INTO products_fts(products_fts, rowid, name, brand, manufacturer, sku, ean, plu, category, subcategory)
+    VALUES ('delete', old.id, old.name, old.brand, old.manufacturer, old.sku, COALESCE(old.ean, ''), COALESCE(old.plu, ''), old.category, old.subcategory);
+END;
+
+CREATE TRIGGER IF NOT EXISTS products_au AFTER UPDATE ON products BEGIN
+    INSERT INTO products_fts(products_fts, rowid, name, brand, manufacturer, sku, ean, plu, category, subcategory)
+    VALUES ('delete', old.id, old.name, old.brand, old.manufacturer, old.sku, COALESCE(old.ean, ''), COALESCE(old.plu, ''), old.category, old.subcategory);
+    INSERT INTO products_fts(rowid, name, brand, manufacturer, sku, ean, plu, category, subcategory)
+    VALUES (new.id, new.name, new.brand, new.manufacturer, new.sku, COALESCE(new.ean, ''), COALESCE(new.plu, ''), new.category, new.subcategory);
+END;
+
+CREATE TABLE IF NOT EXISTS orders (
+    id INTEGER PRIMARY KEY,
+    shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    order_number TEXT NOT NULL,
+    order_type TEXT NOT NULL CHECK (order_type IN ('supplier', 'customer')),
+    counterparty_name TEXT NOT NULL DEFAULT '',
+    supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
+    sales_rep_id INTEGER REFERENCES sales_reps(id) ON DELETE SET NULL,
+    status TEXT NOT NULL CHECK (status IN ('draft', 'sent', 'received', 'cancelled')),
+    expected_date TEXT,
+    created_at TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    UNIQUE (shop_id, order_number)
+);
+CREATE INDEX IF NOT EXISTS ix_orders_shop_status ON orders(shop_id, order_type, status);
+
+CREATE TABLE IF NOT EXISTS order_items (
+    id INTEGER PRIMARY KEY,
+    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    product_id INTEGER NOT NULL REFERENCES products(id),
+    qty REAL NOT NULL CHECK (qty > 0),
+    unit_price REAL NOT NULL DEFAULT 0 CHECK (unit_price >= 0)
+);
+CREATE INDEX IF NOT EXISTS ix_order_items_order ON order_items(order_id);
+
+CREATE TABLE IF NOT EXISTS pos_registers (
+    id INTEGER PRIMARY KEY,
+    shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    code TEXT NOT NULL,
+    name TEXT NOT NULL,
+    model TEXT NOT NULL DEFAULT '',
+    protocol TEXT NOT NULL DEFAULT 'PC-POS',
+    last_sync_at TEXT,
+    status TEXT NOT NULL DEFAULT 'online' CHECK (status IN ('online', 'offline', 'syncing')),
+    UNIQUE (shop_id, code)
+);
+
+CREATE TABLE IF NOT EXISTS invoices (
+    id INTEGER PRIMARY KEY,
+    shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    doc_number TEXT NOT NULL,
+    ksef_number TEXT NOT NULL DEFAULT '',
+    doc_type TEXT NOT NULL CHECK (doc_type IN ('purchase', 'sale', 'return')),
+    counterparty TEXT NOT NULL DEFAULT '',
+    counterparty_nip TEXT NOT NULL DEFAULT '',
+    supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
+    issue_date TEXT NOT NULL,
+    sale_date TEXT,
+    due_date TEXT,
+    payment_method TEXT NOT NULL DEFAULT 'transfer',
+    bank_account TEXT NOT NULL DEFAULT '',
+    total_net REAL NOT NULL DEFAULT 0,
+    total_vat REAL NOT NULL DEFAULT 0,
+    total_gross REAL NOT NULL DEFAULT 0,
+    vat_breakdown_json TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL CHECK (status IN ('paid', 'unpaid', 'overdue', 'refunded')),
+    paid_at TEXT,
+    accounting_exported INTEGER NOT NULL DEFAULT 0,
+    linked_receipt_id INTEGER,
+    linked_order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
+    notes TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_invoices_shop_type_status ON invoices(shop_id, doc_type, status);
+
+CREATE TABLE IF NOT EXISTS invoice_items (
+    id INTEGER PRIMARY KEY,
+    invoice_id INTEGER NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+    product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+    raw_name TEXT NOT NULL DEFAULT '',
+    ean TEXT NOT NULL DEFAULT '',
+    qty REAL NOT NULL CHECK (qty > 0),
+    unit TEXT NOT NULL DEFAULT 'szt',
+    unit_price_net REAL NOT NULL DEFAULT 0 CHECK (unit_price_net >= 0),
+    vat_rate REAL NOT NULL DEFAULT 23 CHECK (vat_rate >= 0 AND vat_rate <= 100),
+    net_total REAL NOT NULL DEFAULT 0,
+    gross_total REAL NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_invoice_items_invoice ON invoice_items(invoice_id);
+
+CREATE TABLE IF NOT EXISTS receipts (
+    id INTEGER PRIMARY KEY,
+    shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    doc_number TEXT NOT NULL,
+    supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
+    order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
+    invoice_id INTEGER REFERENCES invoices(id) ON DELETE SET NULL,
+    received_at TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_receipts_order ON receipts(order_id) WHERE order_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_receipts_invoice ON receipts(invoice_id) WHERE invoice_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_receipts_shop ON receipts(shop_id, received_at);
+
+CREATE TABLE IF NOT EXISTS receipt_items (
+    id INTEGER PRIMARY KEY,
+    receipt_id INTEGER NOT NULL REFERENCES receipts(id) ON DELETE CASCADE,
+    product_id INTEGER NOT NULL REFERENCES products(id),
+    qty REAL NOT NULL CHECK (qty > 0),
+    unit_cost REAL NOT NULL DEFAULT 0 CHECK (unit_cost >= 0)
+);
+CREATE INDEX IF NOT EXISTS ix_receipt_items_receipt ON receipt_items(receipt_id);
+
+CREATE TABLE IF NOT EXISTS sales (
+    id INTEGER PRIMARY KEY,
+    shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    receipt_no TEXT NOT NULL,
+    fiscal_number TEXT NOT NULL DEFAULT '',
+    register_id INTEGER REFERENCES pos_registers(id) ON DELETE SET NULL,
+    cashier_name TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'manual',
+    sold_at TEXT NOT NULL,
+    payment_method TEXT NOT NULL CHECK (payment_method IN ('card', 'cash', 'blik', 'transfer'))
+);
+CREATE INDEX IF NOT EXISTS ix_sales_shop_date ON sales(shop_id, sold_at);
+CREATE INDEX IF NOT EXISTS ix_sales_register ON sales(shop_id, register_id, sold_at);
+
+CREATE TABLE IF NOT EXISTS sale_items (
+    id INTEGER PRIMARY KEY,
+    sale_id INTEGER NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
+    product_id INTEGER NOT NULL REFERENCES products(id),
+    qty REAL NOT NULL CHECK (qty > 0),
+    unit_price REAL NOT NULL DEFAULT 0 CHECK (unit_price >= 0)
+);
+CREATE INDEX IF NOT EXISTS ix_sale_items_sale ON sale_items(sale_id);
+CREATE INDEX IF NOT EXISTS ix_sale_items_product ON sale_items(product_id);
+
+CREATE TABLE IF NOT EXISTS stock_movements (
+    id INTEGER PRIMARY KEY,
+    shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    delta REAL NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    ref_type TEXT NOT NULL DEFAULT '',
+    ref_id INTEGER,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_movements_product ON stock_movements(product_id);
+CREATE INDEX IF NOT EXISTS ix_movements_shop_date ON stock_movements(shop_id, created_at);
+
+CREATE TABLE IF NOT EXISTS category_rules (
+    id INTEGER PRIMARY KEY,
+    shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    pattern TEXT NOT NULL,
+    category TEXT NOT NULL,
+    subcategory TEXT NOT NULL DEFAULT '',
+    match_type TEXT NOT NULL DEFAULT 'contains',
+    priority INTEGER NOT NULL DEFAULT 100,
+    created_at TEXT NOT NULL,
+    UNIQUE (shop_id, pattern, match_type)
+);
+CREATE INDEX IF NOT EXISTS ix_category_rules_shop ON category_rules(shop_id, priority);
+
+CREATE TABLE IF NOT EXISTS import_profiles (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    source_system TEXT NOT NULL DEFAULT '',
+    import_kind TEXT NOT NULL DEFAULT 'catalog',
+    delimiter TEXT,
+    encoding TEXT,
+    mapping_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS event_outbox (
+    id INTEGER PRIMARY KEY,
+    shop_id INTEGER REFERENCES shops(id) ON DELETE CASCADE,
+    event_type TEXT NOT NULL,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    summary TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'processing', 'done', 'failed')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    processed_at TEXT,
+    last_error TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_outbox_status ON event_outbox(status, id);
+CREATE INDEX IF NOT EXISTS ix_outbox_shop ON event_outbox(shop_id, id);
+
+CREATE TABLE IF NOT EXISTS app_state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+"""
+
+SHOP_TABLES_IN_DELETE_ORDER = (
+    "event_outbox",
+    "sales",
+    "receipts",
+    "invoices",
+    "orders",
+    "stock_movements",
+    "category_rules",
+    "products",
+    "sales_reps",
+    "pos_registers",
+    "suppliers",
+)
+OPEN_ORDER_STATUSES = ("draft", "sent")
+EPSILON = 0.0005
+
+PTU_TO_VAT = {"A": 23.0, "B": 8.0, "C": 5.0, "D": 0.0, "E": 0.0, "ZW": 0.0, "NP": 0.0}
+
+
+class NotFoundError(Exception):
+    pass
+
+
+class ConflictError(Exception):
+    pass
+
+
+class InputError(Exception):
+    pass
+
+
+def now_iso() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def today() -> date:
+    return date.today()
+
+
+def vat_to_ptu(vat_rate: float) -> str:
+    rate = round(float(vat_rate or 0), 2)
+    if rate >= 20:
+        return "A"
+    if rate >= 7:
+        return "B"
+    if rate >= 4:
+        return "C"
+    return "D"
+
+
+def ptu_to_vat(ptu: str | None) -> float | None:
+    if not ptu:
+        return None
+    return PTU_TO_VAT.get(str(ptu).strip().upper())
+
+
+def connect(path: Path | str) -> sqlite3.Connection:
+    conn = sqlite3.connect(str(path), isolation_level=None, check_same_thread=False, timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 5000")
+    conn.execute("PRAGMA synchronous = NORMAL")
+    conn.execute("PRAGMA temp_store = MEMORY")
+    conn.execute("PRAGMA cache_size = -64000")
+    return conn
+
+
+def init_schema(conn: sqlite3.Connection) -> None:
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA synchronous = NORMAL")
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA temp_store = MEMORY")
+    conn.execute("PRAGMA cache_size = -64000")
+    conn.execute("PRAGMA busy_timeout = 5000")
+    conn.executescript(SCHEMA)
+
+
+@contextmanager
+def transaction(conn: sqlite3.Connection):
+    if conn.in_transaction:
+        yield conn
+        return
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield conn
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    else:
+        conn.execute("COMMIT")
+
+
+def get_state(conn: sqlite3.Connection, key: str, default: str | None = None) -> str | None:
+    row = conn.execute("SELECT value FROM app_state WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else default
+
+
+def set_state(conn: sqlite3.Connection, key: str, value: str) -> None:
+    conn.execute(
+        "INSERT INTO app_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (key, value),
+    )
+
+
+def enqueue_event(
+    conn: sqlite3.Connection,
+    shop_id: int | None,
+    event_type: str,
+    summary: str,
+    payload: dict | None = None,
+) -> int:
+    cur = conn.execute(
+        "INSERT INTO event_outbox (shop_id, event_type, payload_json, summary, status, attempts, created_at) "
+        "VALUES (?, ?, ?, ?, 'pending', 0, ?)",
+        (shop_id, event_type, json.dumps(payload or {}, ensure_ascii=False), summary, now_iso()),
+    )
+    return cur.lastrowid
+
+
+def get_shop(conn: sqlite3.Connection, shop_id: int) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM shops WHERE id = ?", (shop_id,)).fetchone()
+    if row is None:
+        raise NotFoundError(f"Sklep {shop_id} nie istnieje")
+    return row
+
+
+def active_shop_id(conn: sqlite3.Connection) -> int:
+    value = get_state(conn, "active_shop_id")
+    if value is not None:
+        row = conn.execute("SELECT id FROM shops WHERE id = ?", (int(value),)).fetchone()
+        if row:
+            return row["id"]
+    row = conn.execute("SELECT id FROM shops ORDER BY id LIMIT 1").fetchone()
+    if row is None:
+        raise NotFoundError("Brak sklepów w bazie")
+    set_state(conn, "active_shop_id", str(row["id"]))
+    return row["id"]
+
+
+def set_active_shop(conn: sqlite3.Connection, shop_id: int) -> None:
+    get_shop(conn, shop_id)
+    set_state(conn, "active_shop_id", str(shop_id))
+
+
+def create_shop(conn: sqlite3.Connection, code: str, name: str, kind: str, description: str = "") -> int:
+    cur = conn.execute(
+        "INSERT INTO shops (code, name, kind, description, created_at) VALUES (?, ?, ?, ?, ?)",
+        (code, name, kind, description, now_iso()),
+    )
+    return cur.lastrowid
+
+
+def unique_shop_code(conn: sqlite3.Connection, base: str) -> str:
+    code = base
+    n = 2
+    while conn.execute("SELECT 1 FROM shops WHERE code = ?", (code,)).fetchone():
+        code = f"{base}-{n}"
+        n += 1
+    return code
+
+
+def clear_shop_data(conn: sqlite3.Connection, shop_id: int) -> None:
+    conn.execute("UPDATE invoices SET linked_receipt_id = NULL, linked_order_id = NULL WHERE shop_id = ?", (shop_id,))
+    conn.execute("UPDATE receipts SET invoice_id = NULL, order_id = NULL WHERE shop_id = ?", (shop_id,))
+    for table in SHOP_TABLES_IN_DELETE_ORDER:
+        conn.execute(f"DELETE FROM {table} WHERE shop_id = ?", (shop_id,))
+
+
+def product_row(conn: sqlite3.Connection, shop_id: int, product_id: int) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM products WHERE id = ? AND shop_id = ?", (product_id, shop_id)).fetchone()
+    if row is None:
+        raise NotFoundError(f"Produkt {product_id} nie istnieje w tym sklepie")
+    return row
+
+
+def supplier_row(conn: sqlite3.Connection, shop_id: int, supplier_id: int) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM suppliers WHERE id = ? AND shop_id = ?", (supplier_id, shop_id)).fetchone()
+    if row is None:
+        raise NotFoundError(f"Dostawca {supplier_id} nie istnieje w tym sklepie")
+    return row
+
+
+def sales_rep_row(conn: sqlite3.Connection, shop_id: int, rep_id: int) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM sales_reps WHERE id = ? AND shop_id = ?", (rep_id, shop_id)).fetchone()
+    if row is None:
+        raise NotFoundError(f"Przedstawiciel {rep_id} nie istnieje w tym sklepie")
+    return row
+
+
+def register_row(conn: sqlite3.Connection, shop_id: int, register_id: int) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM pos_registers WHERE id = ? AND shop_id = ?", (register_id, shop_id)).fetchone()
+    if row is None:
+        raise NotFoundError(f"Kasa {register_id} nie istnieje w tym sklepie")
+    return row
+
+
+def next_doc_number(conn: sqlite3.Connection, shop_id: int, table: str, column: str, prefix: str, ref_date: date | None = None) -> str:
+    d = ref_date or today()
+    stem = f"{prefix}/{d.year:04d}/{d.month:02d}/"
+    row = conn.execute(
+        f"SELECT {column} FROM {table} WHERE shop_id = ? AND {column} LIKE ? ORDER BY {column} DESC LIMIT 1",
+        (shop_id, f"{stem}%"),
+    ).fetchone()
+    seq = 1
+    if row:
+        tail = str(row[column]).rsplit("/", 1)[-1]
+        if tail.isdigit():
+            seq = int(tail) + 1
+    return f"{stem}{seq:03d}"
+
+
+def log_movement(
+    conn: sqlite3.Connection,
+    shop_id: int,
+    product_id: int,
+    delta: float,
+    reason: str,
+    ref_type: str = "",
+    ref_id: int | None = None,
+    created_at: str | None = None,
+) -> None:
+    if abs(delta) < 1e-9:
+        return
+    conn.execute(
+        "INSERT INTO stock_movements (shop_id, product_id, delta, reason, ref_type, ref_id, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (shop_id, product_id, round(delta, 4), reason, ref_type, ref_id, created_at or now_iso()),
+    )
+
+
+def create_supplier(conn: sqlite3.Connection, shop_id: int, data: dict) -> int:
+    with transaction(conn):
+        try:
+            cur = conn.execute(
+                "INSERT INTO suppliers (shop_id, name, nip, email, phone, lead_time_days, delivery_days, cutoff_hour, min_order_pln, payment_terms_days, notes) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    shop_id,
+                    data["name"].strip(),
+                    (data.get("nip") or "").strip(),
+                    (data.get("email") or "").strip(),
+                    (data.get("phone") or "").strip(),
+                    int(data.get("lead_time_days", 3)),
+                    (data.get("delivery_days") or "").strip(),
+                    (data.get("cutoff_hour") or "").strip(),
+                    float(data.get("min_order_pln", 0)),
+                    int(data.get("payment_terms_days", 14)),
+                    (data.get("notes") or "").strip(),
+                ),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise ConflictError(f"Dostawca o nazwie {data['name']} już istnieje") from exc
+        enqueue_event(conn, shop_id, "supplier.created", f"Dodano dostawcę {data['name'].strip()}", {"supplier_id": cur.lastrowid})
+        return cur.lastrowid
+
+
+def create_sales_rep(conn: sqlite3.Connection, shop_id: int, data: dict) -> int:
+    with transaction(conn):
+        sup = supplier_row(conn, shop_id, int(data["supplier_id"]))
+        cur = conn.execute(
+            "INSERT INTO sales_reps (shop_id, supplier_id, full_name, brand_scope, phone, email, visit_day, notes) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                shop_id,
+                sup["id"],
+                data["full_name"].strip(),
+                (data.get("brand_scope") or "").strip(),
+                (data.get("phone") or "").strip(),
+                (data.get("email") or "").strip(),
+                (data.get("visit_day") or "").strip(),
+                (data.get("notes") or "").strip(),
+            ),
+        )
+        enqueue_event(
+            conn,
+            shop_id,
+            "sales_rep.created",
+            f"Dodano przedstawiciela {data['full_name'].strip()} ({sup['name']})",
+            {"sales_rep_id": cur.lastrowid, "supplier_id": sup["id"]},
+        )
+        return cur.lastrowid
+
+
+def create_register(conn: sqlite3.Connection, shop_id: int, data: dict) -> int:
+    with transaction(conn):
+        code = data["code"].strip().upper()
+        try:
+            cur = conn.execute(
+                "INSERT INTO pos_registers (shop_id, code, name, model, protocol, last_sync_at, status) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    shop_id,
+                    code,
+                    data["name"].strip(),
+                    (data.get("model") or "").strip(),
+                    (data.get("protocol") or "PC-POS").strip(),
+                    now_iso(),
+                    data.get("status") or "online",
+                ),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise ConflictError(f"Kasa o kodzie {code} już istnieje") from exc
+        enqueue_event(conn, shop_id, "pos_register.created", f"Dodano kasę {code}", {"register_id": cur.lastrowid})
+        return cur.lastrowid
+
+
+def create_product(conn: sqlite3.Connection, shop_id: int, data: dict) -> int:
+    stamp = now_iso()
+    vat_rate = float(data.get("vat_rate", 23))
+    ptu = (data.get("ptu_letter") or "").strip().upper() or vat_to_ptu(vat_rate)
+    with transaction(conn):
+        supplier_id = data.get("supplier_id")
+        if supplier_id is not None:
+            supplier_row(conn, shop_id, int(supplier_id))
+        sales_rep_id = data.get("sales_rep_id")
+        if sales_rep_id is not None:
+            sales_rep_row(conn, shop_id, int(sales_rep_id))
+        try:
+            cur = conn.execute(
+                "INSERT INTO products ("
+                "shop_id, sku, ean, plu, name, brand, manufacturer, variant_size, pack_size, "
+                "category, subcategory, unit, purchase_price, sell_price, vat_rate, ptu_letter, "
+                "stock_qty, min_stock, shelf_life_days, supplier_id, sales_rep_id, weight_kg, volume_l, active, created_at, updated_at"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
+                (
+                    shop_id,
+                    data["sku"].strip(),
+                    (data.get("ean") or "").strip() or None,
+                    (data.get("plu") or "").strip() or None,
+                    data["name"].strip(),
+                    (data.get("brand") or "").strip(),
+                    (data.get("manufacturer") or "").strip(),
+                    (data.get("variant_size") or "").strip(),
+                    max(1, int(data.get("pack_size") or 1)),
+                    (data.get("category") or "Bez kategorii").strip(),
+                    (data.get("subcategory") or "").strip(),
+                    (data.get("unit") or "szt").strip(),
+                    round(float(data.get("purchase_price", 0)), 2),
+                    round(float(data.get("sell_price", 0)), 2),
+                    vat_rate,
+                    ptu,
+                    round(float(data.get("stock_qty", 0)), 3),
+                    round(float(data.get("min_stock", 0)), 3),
+                    data.get("shelf_life_days"),
+                    supplier_id,
+                    sales_rep_id,
+                    data.get("weight_kg"),
+                    data.get("volume_l"),
+                    stamp,
+                    stamp,
+                ),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise ConflictError(f"Produkt o SKU {data['sku']} już istnieje") from exc
+        product_id = cur.lastrowid
+        initial_qty = float(data.get("stock_qty", 0))
+        if initial_qty > 0:
+            log_movement(conn, shop_id, product_id, initial_qty, "Stan początkowy", "init", product_id, stamp)
+        enqueue_event(conn, shop_id, "product.created", f"Dodano produkt {data['name'].strip()}", {"product_id": product_id})
+        return product_id
+
+
+def update_product(conn: sqlite3.Connection, shop_id: int, product_id: int, data: dict) -> None:
+    allowed = {
+        "sku",
+        "ean",
+        "plu",
+        "name",
+        "brand",
+        "manufacturer",
+        "variant_size",
+        "pack_size",
+        "category",
+        "subcategory",
+        "unit",
+        "purchase_price",
+        "sell_price",
+        "vat_rate",
+        "ptu_letter",
+        "stock_qty",
+        "min_stock",
+        "shelf_life_days",
+        "supplier_id",
+        "sales_rep_id",
+        "weight_kg",
+        "volume_l",
+        "active",
+    }
+    updates = {k: v for k, v in data.items() if k in allowed}
+    if not updates:
+        product_row(conn, shop_id, product_id)
+        return
+    with transaction(conn):
+        existing = product_row(conn, shop_id, product_id)
+        if "supplier_id" in updates and updates["supplier_id"] is not None:
+            supplier_row(conn, shop_id, int(updates["supplier_id"]))
+        if "sales_rep_id" in updates and updates["sales_rep_id"] is not None:
+            sales_rep_row(conn, shop_id, int(updates["sales_rep_id"]))
+        if "vat_rate" in updates and "ptu_letter" not in updates:
+            updates["ptu_letter"] = vat_to_ptu(float(updates["vat_rate"]))
+        if "active" in updates and updates["active"] is not None:
+            updates["active"] = 1 if updates["active"] else 0
+        if "pack_size" in updates and updates["pack_size"] is not None:
+            updates["pack_size"] = max(1, int(updates["pack_size"]))
+        if "ean" in updates and updates["ean"] is not None:
+            updates["ean"] = updates["ean"].strip() or None
+        if "plu" in updates and updates["plu"] is not None:
+            updates["plu"] = updates["plu"].strip() or None
+        updates["updated_at"] = now_iso()
+        cols = ", ".join(f"{k} = ?" for k in updates)
+        values = list(updates.values()) + [product_id, shop_id]
+        try:
+            conn.execute(f"UPDATE products SET {cols} WHERE id = ? AND shop_id = ?", values)
+        except sqlite3.IntegrityError as exc:
+            raise ConflictError("Produkt o takim SKU już istnieje") from exc
+        if "stock_qty" in updates:
+            delta = float(updates["stock_qty"]) - float(existing["stock_qty"])
+            if abs(delta) > 1e-9:
+                log_movement(conn, shop_id, product_id, delta, "Edycja stanu", "edit", product_id, updates["updated_at"])
+
+
+def adjust_stock(
+    conn: sqlite3.Connection,
+    shop_id: int,
+    product_id: int,
+    delta: float | None = None,
+    set_qty: float | None = None,
+    reason: str | None = None,
+) -> float:
+    if delta is None and set_qty is None:
+        raise InputError("Podaj delta albo set_qty")
+    if delta is not None and set_qty is not None:
+        raise InputError("Podaj tylko jedno z pól: delta albo set_qty")
+    with transaction(conn):
+        prod = product_row(conn, shop_id, product_id)
+        current = float(prod["stock_qty"])
+        if set_qty is not None:
+            new_qty = round(float(set_qty), 3)
+            actual_delta = round(new_qty - current, 3)
+        else:
+            actual_delta = round(float(delta), 3)
+            new_qty = round(current + actual_delta, 3)
+        if new_qty < -EPSILON:
+            raise ConflictError(f"Stan produktu {prod['name']} nie może spaść poniżej zera")
+        new_qty = max(0.0, new_qty)
+        stamp = now_iso()
+        conn.execute("UPDATE products SET stock_qty = ?, updated_at = ? WHERE id = ?", (new_qty, stamp, product_id))
+        log_movement(conn, shop_id, product_id, actual_delta, (reason or "Korekta stanu").strip(), "adjust", product_id, stamp)
+        enqueue_event(
+            conn,
+            shop_id,
+            "stock.adjusted",
+            f"Korekta stanu {prod['name']}: {actual_delta:+g} ({new_qty:g} {prod['unit']})",
+            {"product_id": product_id, "delta": actual_delta, "new_qty": new_qty},
+        )
+        return new_qty
+
+
+def delete_product(conn: sqlite3.Connection, shop_id: int, product_id: int) -> None:
+    with transaction(conn):
+        product_row(conn, shop_id, product_id)
+        referenced = (
+            conn.execute("SELECT 1 FROM order_items WHERE product_id = ? LIMIT 1", (product_id,)).fetchone()
+            or conn.execute("SELECT 1 FROM receipt_items WHERE product_id = ? LIMIT 1", (product_id,)).fetchone()
+            or conn.execute("SELECT 1 FROM sale_items WHERE product_id = ? LIMIT 1", (product_id,)).fetchone()
+        )
+        if referenced:
+            conn.execute("UPDATE products SET active = 0, updated_at = ? WHERE id = ?", (now_iso(), product_id))
+        else:
+            conn.execute("DELETE FROM products WHERE id = ? AND shop_id = ?", (product_id, shop_id))
+
+
+def bulk_update_category(
+    conn: sqlite3.Connection,
+    shop_id: int,
+    product_ids: list[int],
+    category: str,
+    subcategory: str = "",
+) -> int:
+    clean_ids = sorted({int(pid) for pid in product_ids})
+    if not clean_ids:
+        return 0
+    cat = category.strip()
+    sub = subcategory.strip()
+    if not cat:
+        raise InputError("Kategoria nie może być pusta")
+    stamp = now_iso()
+    with transaction(conn):
+        placeholders = ",".join("?" for _ in clean_ids)
+        cur = conn.execute(
+            f"UPDATE products SET category = ?, subcategory = CASE WHEN ? != '' THEN ? ELSE subcategory END, updated_at = ? "
+            f"WHERE shop_id = ? AND id IN ({placeholders})",
+            [cat, sub, sub, stamp, shop_id, *clean_ids],
+        )
+        updated = cur.rowcount
+        enqueue_event(
+            conn,
+            shop_id,
+            "products.bulk_categorized",
+            f"Przypisano kategorię {cat} do {updated} produktów",
+            {"count": updated, "category": cat, "subcategory": sub},
+        )
+        return updated
+
+
+def save_category_rule(
+    conn: sqlite3.Connection,
+    shop_id: int,
+    pattern: str,
+    category: str,
+    subcategory: str = "",
+    match_type: str = "contains",
+    priority: int = 100,
+) -> int:
+    with transaction(conn):
+        cur = conn.execute(
+            "INSERT INTO category_rules (shop_id, pattern, category, subcategory, match_type, priority, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(shop_id, pattern, match_type) DO UPDATE SET "
+            "category = excluded.category, subcategory = excluded.subcategory, priority = excluded.priority",
+            (shop_id, pattern.strip(), category.strip(), subcategory.strip(), match_type, priority, now_iso()),
+        )
+        return cur.lastrowid
+
+
+def create_order(
+    conn: sqlite3.Connection,
+    shop_id: int,
+    order_type: str,
+    items: list[dict],
+    counterparty_name: str = "",
+    supplier_id: int | None = None,
+    sales_rep_id: int | None = None,
+    expected_date: str | None = None,
+    notes: str = "",
+    status: str = "draft",
+) -> int:
+    if not items:
+        raise InputError("Zamówienie musi zawierać co najmniej jedną pozycję")
+    if status not in ("draft", "sent"):
+        status = "draft"
+    with transaction(conn):
+        counterparty = counterparty_name.strip()
+        if order_type == "supplier" and supplier_id is not None:
+            sup = supplier_row(conn, shop_id, int(supplier_id))
+            if not counterparty:
+                counterparty = sup["name"]
+            if not expected_date:
+                expected_date = (today() + timedelta(days=int(sup["lead_time_days"]))).isoformat()
+        if sales_rep_id is not None:
+            sales_rep_row(conn, shop_id, int(sales_rep_id))
+        if not counterparty:
+            raise InputError("Podaj dostawcę albo nazwę klienta")
+        prefix = "ZD" if order_type == "supplier" else "ZK"
+        number = next_doc_number(conn, shop_id, "orders", "order_number", prefix)
+        stamp = now_iso()
+        cur = conn.execute(
+            "INSERT INTO orders (shop_id, order_number, order_type, counterparty_name, supplier_id, sales_rep_id, status, expected_date, created_at, notes) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (shop_id, number, order_type, counterparty, supplier_id, sales_rep_id, status, expected_date, stamp, notes.strip()),
+        )
+        order_id = cur.lastrowid
+        total_pln = 0.0
+        for item in items:
+            prod = product_row(conn, shop_id, int(item["product_id"]))
+            qty = round(float(item["qty"]), 3)
+            if qty <= 0:
+                raise InputError("Ilość musi być większa od zera")
+            default_price = prod["purchase_price"] if order_type == "supplier" else prod["sell_price"]
+            price = round(float(item["unit_price"]) if item.get("unit_price") is not None else float(default_price), 2)
+            total_pln += qty * price
+            conn.execute(
+                "INSERT INTO order_items (order_id, product_id, qty, unit_price) VALUES (?, ?, ?, ?)",
+                (order_id, prod["id"], qty, price),
+            )
+        enqueue_event(
+            conn,
+            shop_id,
+            "order.created",
+            f"Utworzono zamówienie {number} ({counterparty}, {len(items)} poz.)",
+            {"order_id": order_id, "order_number": number, "order_type": order_type, "total_pln": round(total_pln, 2)},
+        )
+        return order_id
+
+
+def _create_receipt_in_tx(
+    conn: sqlite3.Connection,
+    shop_id: int,
+    items: list[dict],
+    supplier_id: int | None = None,
+    order_id: int | None = None,
+    invoice_id: int | None = None,
+    doc_number: str | None = None,
+    notes: str = "",
+    received_at: str | None = None,
+    update_purchase_price: bool = False,
+) -> int:
+    if not items:
+        raise InputError("Przyjęcie PZ musi zawierać co najmniej jedną pozycję")
+    if supplier_id is not None:
+        supplier_row(conn, shop_id, int(supplier_id))
+    stamp = received_at or now_iso()
+    number = (doc_number or "").strip() or next_doc_number(conn, shop_id, "receipts", "doc_number", "PZ")
+    cur = conn.execute(
+        "INSERT INTO receipts (shop_id, doc_number, supplier_id, order_id, invoice_id, received_at, notes) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (shop_id, number, supplier_id, order_id, invoice_id, stamp, notes.strip()),
+    )
+    receipt_id = cur.lastrowid
+    total_pln = 0.0
+    for item in items:
+        prod = product_row(conn, shop_id, int(item["product_id"]))
+        qty = round(float(item["qty"]), 3)
+        if qty <= 0:
+            raise InputError("Ilość w przyjęciu musi być większa od zera")
+        cost = round(float(item["unit_cost"]) if item.get("unit_cost") is not None else float(prod["purchase_price"]), 2)
+        total_pln += qty * cost
+        conn.execute(
+            "INSERT INTO receipt_items (receipt_id, product_id, qty, unit_cost) VALUES (?, ?, ?, ?)",
+            (receipt_id, prod["id"], qty, cost),
+        )
+        new_qty = round(float(prod["stock_qty"]) + qty, 3)
+        if update_purchase_price and cost > 0:
+            conn.execute(
+                "UPDATE products SET stock_qty = ?, purchase_price = ?, updated_at = ? WHERE id = ?",
+                (new_qty, cost, stamp, prod["id"]),
+            )
+        else:
+            conn.execute(
+                "UPDATE products SET stock_qty = ?, updated_at = ? WHERE id = ?",
+                (new_qty, stamp, prod["id"]),
+            )
+        log_movement(conn, shop_id, prod["id"], qty, f"Przyjęcie {number}", "receipt", receipt_id, stamp)
+    enqueue_event(
+        conn,
+        shop_id,
+        "receipt.created",
+        f"Przyjęcie {number} ({len(items)} poz., {round(total_pln, 2):.2f} zł)",
+        {"receipt_id": receipt_id, "doc_number": number, "order_id": order_id, "invoice_id": invoice_id},
+    )
+    return receipt_id
+
+
+def create_receipt(
+    conn: sqlite3.Connection,
+    shop_id: int,
+    items: list[dict],
+    supplier_id: int | None = None,
+    order_id: int | None = None,
+    invoice_id: int | None = None,
+    doc_number: str | None = None,
+    notes: str = "",
+    received_at: str | None = None,
+    update_purchase_price: bool = False,
+) -> int:
+    with transaction(conn):
+        return _create_receipt_in_tx(
+            conn,
+            shop_id,
+            items,
+            supplier_id=supplier_id,
+            order_id=order_id,
+            invoice_id=invoice_id,
+            doc_number=doc_number,
+            notes=notes,
+            received_at=received_at,
+            update_purchase_price=update_purchase_price,
+        )
+
+
+def set_order_status(conn: sqlite3.Connection, shop_id: int, order_id: int, status: str) -> None:
+    with transaction(conn):
+        order = conn.execute("SELECT * FROM orders WHERE id = ? AND shop_id = ?", (order_id, shop_id)).fetchone()
+        if order is None:
+            raise NotFoundError(f"Zamówienie {order_id} nie istnieje")
+        old_status = order["status"]
+        if old_status == status:
+            return
+        if old_status == "received":
+            raise ConflictError("Nie można zmienić statusu już przyjętego zamówienia")
+        if old_status == "cancelled" and status == "received":
+            raise ConflictError("Nie można przyjąć anulowanego zamówienia")
+        conn.execute("UPDATE orders SET status = ? WHERE id = ?", (status, order_id))
+        if status == "received" and order["order_type"] == "supplier":
+            existing_pz = conn.execute("SELECT id FROM receipts WHERE order_id = ?", (order_id,)).fetchone()
+            if existing_pz is None:
+                items = conn.execute("SELECT product_id, qty, unit_price FROM order_items WHERE order_id = ?", (order_id,)).fetchall()
+                _create_receipt_in_tx(
+                    conn,
+                    shop_id,
+                    [{"product_id": r["product_id"], "qty": r["qty"], "unit_cost": r["unit_price"]} for r in items],
+                    supplier_id=order["supplier_id"],
+                    order_id=order_id,
+                    notes=f"Przyjęcie do zamówienia {order['order_number']}",
+                )
+        enqueue_event(
+            conn,
+            shop_id,
+            "order.status_changed",
+            f"Zamówienie {order['order_number']}: status {old_status} -> {status}",
+            {"order_id": order_id, "old_status": old_status, "new_status": status},
+        )
+
+
+def delete_order(conn: sqlite3.Connection, shop_id: int, order_id: int) -> None:
+    with transaction(conn):
+        order = conn.execute("SELECT * FROM orders WHERE id = ? AND shop_id = ?", (order_id, shop_id)).fetchone()
+        if order is None:
+            raise NotFoundError(f"Zamówienie {order_id} nie istnieje")
+        if order["status"] == "received":
+            raise ConflictError("Nie można usunąć przyjętego zamówienia")
+        conn.execute("DELETE FROM orders WHERE id = ?", (order_id,))
+
+
+def create_sale(
+    conn: sqlite3.Connection,
+    shop_id: int,
+    items: list[dict],
+    payment_method: str = "card",
+    sold_at: str | None = None,
+    register_id: int | None = None,
+    fiscal_number: str = "",
+    cashier_name: str = "",
+    source: str = "manual",
+    receipt_no: str | None = None,
+    allow_clamp: bool = False,
+) -> tuple[int, list[dict]]:
+    if not items:
+        raise InputError("Paragon musi zawierać co najmniej jedną pozycję")
+    anomalies: list[dict] = []
+    with transaction(conn):
+        if register_id is not None:
+            register_row(conn, shop_id, int(register_id))
+        stamp = sold_at or now_iso()
+        ref_date = date.fromisoformat(stamp[:10])
+        rec_no = (receipt_no or "").strip() or next_doc_number(conn, shop_id, "sales", "receipt_no", "PAR", ref_date)
+        fisc = fiscal_number.strip() or f"FISC-{rec_no.replace('/', '')}"
+        cur = conn.execute(
+            "INSERT INTO sales (shop_id, receipt_no, fiscal_number, register_id, cashier_name, source, sold_at, payment_method) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (shop_id, rec_no, fisc, register_id, cashier_name.strip(), source, stamp, payment_method),
+        )
+        sale_id = cur.lastrowid
+        total_pln = 0.0
+        for item in items:
+            prod = product_row(conn, shop_id, int(item["product_id"]))
+            qty = round(float(item["qty"]), 3)
+            if qty <= 0:
+                raise InputError("Ilość musi być większa od zera")
+            available = float(prod["stock_qty"])
+            if qty > available + EPSILON:
+                if not allow_clamp:
+                    raise ConflictError(f"Za mało na stanie: {prod['name']} (dostępne {available:g} {prod['unit']})")
+                shortfall = round(qty - available, 3)
+                anomalies.append(
+                    {
+                        "product_id": prod["id"],
+                        "sku": prod["sku"],
+                        "name": prod["name"],
+                        "requested_qty": qty,
+                        "available_qty": round(available, 3),
+                        "shortfall": shortfall,
+                    }
+                )
+                new_qty = 0.0
+                deducted = available
+            else:
+                new_qty = round(max(0.0, available - qty), 3)
+                deducted = qty
+            price = round(float(item["unit_price"]) if item.get("unit_price") is not None else float(prod["sell_price"]), 2)
+            total_pln += qty * price
+            conn.execute(
+                "INSERT INTO sale_items (sale_id, product_id, qty, unit_price) VALUES (?, ?, ?, ?)",
+                (sale_id, prod["id"], qty, price),
+            )
+            conn.execute("UPDATE products SET stock_qty = ?, updated_at = ? WHERE id = ?", (new_qty, stamp, prod["id"]))
+            if deducted > 1e-9:
+                log_movement(conn, shop_id, prod["id"], -deducted, f"Sprzedaż {rec_no}", "sale", sale_id, stamp)
+        if register_id is not None and source == "pos_import":
+            conn.execute("UPDATE pos_registers SET last_sync_at = ?, status = 'online' WHERE id = ?", (now_iso(), register_id))
+        enqueue_event(
+            conn,
+            shop_id,
+            "sale.created",
+            f"Paragon {rec_no} ({round(total_pln, 2):.2f} zł, {len(items)} poz.)",
+            {"sale_id": sale_id, "receipt_no": rec_no, "total_pln": round(total_pln, 2), "anomalies_count": len(anomalies)},
+        )
+        return sale_id, anomalies
+
+
+def _compute_vat_breakdown(items: list[dict], fallback_net: float | None = None, fallback_vat: float = 23.0) -> tuple[float, float, float, list[dict]]:
+    if items:
+        buckets: dict[float, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
+        for it in items:
+            rate = round(float(it.get("vat_rate", 23.0)), 2)
+            net = round(float(it["qty"]) * float(it["unit_price_net"]), 2)
+            vat = round(net * rate / 100.0, 2)
+            gross = round(net + vat, 2)
+            buckets[rate][0] += net
+            buckets[rate][1] += vat
+            buckets[rate][2] += gross
+        breakdown = [
+            {
+                "vat_rate": rate,
+                "net": round(vals[0], 2),
+                "vat": round(vals[1], 2),
+                "gross": round(vals[2], 2),
+            }
+            for rate, vals in sorted(buckets.items())
+        ]
+        total_net = round(sum(b["net"] for b in breakdown), 2)
+        total_vat = round(sum(b["vat"] for b in breakdown), 2)
+        total_gross = round(sum(b["gross"] for b in breakdown), 2)
+        return total_net, total_vat, total_gross, breakdown
+    net = round(float(fallback_net or 0.0), 2)
+    rate = round(float(fallback_vat or 0.0), 2)
+    vat = round(net * rate / 100.0, 2)
+    gross = round(net + vat, 2)
+    breakdown = [{"vat_rate": rate, "net": net, "vat": vat, "gross": gross}] if net > 0 else []
+    return net, vat, gross, breakdown
+
+
+def create_invoice(
+    conn: sqlite3.Connection,
+    shop_id: int,
+    doc_type: str,
+    counterparty: str,
+    counterparty_nip: str = "",
+    ksef_number: str = "",
+    supplier_id: int | None = None,
+    issue_date: str | None = None,
+    sale_date: str | None = None,
+    due_date: str | None = None,
+    payment_method: str = "transfer",
+    bank_account: str = "",
+    total_net: float | None = None,
+    vat_rate: float = 23.0,
+    status: str | None = None,
+    notes: str = "",
+    items: list[dict] | None = None,
+    auto_create_receipt: bool = False,
+    linked_order_id: int | None = None,
+) -> int:
+    if doc_type not in ("purchase", "sale", "return"):
+        raise InputError("Typ dokumentu musi być purchase, sale lub return")
+    with transaction(conn):
+        if supplier_id is not None:
+            sup = supplier_row(conn, shop_id, int(supplier_id))
+            if not counterparty.strip():
+                counterparty = sup["name"]
+            if not counterparty_nip.strip():
+                counterparty_nip = sup["nip"]
+        prepared_items: list[dict] = []
+        for raw in items or []:
+            pid = raw.get("product_id")
+            ean = (raw.get("ean") or "").strip()
+            prod = None
+            if pid is not None:
+                prod = product_row(conn, shop_id, int(pid))
+            elif ean:
+                prod = conn.execute("SELECT * FROM products WHERE shop_id = ? AND ean = ? LIMIT 1", (shop_id, ean)).fetchone()
+            qty = round(float(raw["qty"]), 3)
+            if qty <= 0:
+                raise InputError("Ilość na pozycji faktury musi być większa od zera")
+            unit_price_net = round(
+                float(raw["unit_price_net"])
+                if raw.get("unit_price_net") is not None
+                else float(prod["purchase_price"] if (prod and doc_type == "purchase") else (prod["sell_price"] / (1 + prod["vat_rate"] / 100.0) if prod else 0)),
+                2,
+            )
+            item_vat = float(raw["vat_rate"]) if raw.get("vat_rate") is not None else float(prod["vat_rate"] if prod else vat_rate)
+            net_line = round(qty * unit_price_net, 2)
+            gross_line = round(net_line * (1.0 + item_vat / 100.0), 2)
+            prepared_items.append(
+                {
+                    "product_id": prod["id"] if prod else None,
+                    "raw_name": (raw.get("raw_name") or (prod["name"] if prod else "")).strip(),
+                    "ean": ean or (prod["ean"] if prod and prod["ean"] else ""),
+                    "qty": qty,
+                    "unit": (raw.get("unit") or (prod["unit"] if prod else "szt")).strip(),
+                    "unit_price_net": unit_price_net,
+                    "vat_rate": item_vat,
+                    "net_total": net_line,
+                    "gross_total": gross_line,
+                }
+            )
+        calc_net, calc_vat, calc_gross, breakdown = _compute_vat_breakdown(prepared_items, total_net, vat_rate)
+        prefix = {"purchase": "FZ", "sale": "FS", "return": "FK"}[doc_type]
+        iss = issue_date or today().isoformat()
+        sdate = sale_date or iss
+        due = due_date or (date.fromisoformat(iss) + timedelta(days=14)).isoformat()
+        doc_number = next_doc_number(conn, shop_id, "invoices", "doc_number", prefix, date.fromisoformat(iss))
+        final_status = status or ("refunded" if doc_type == "return" else "unpaid")
+        paid_at = now_iso() if final_status == "paid" else None
+        cur = conn.execute(
+            "INSERT INTO invoices ("
+            "shop_id, doc_number, ksef_number, doc_type, counterparty, counterparty_nip, supplier_id, "
+            "issue_date, sale_date, due_date, payment_method, bank_account, "
+            "total_net, total_vat, total_gross, vat_breakdown_json, status, paid_at, accounting_exported, linked_order_id, notes"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
+            (
+                shop_id,
+                doc_number,
+                ksef_number.strip(),
+                doc_type,
+                counterparty.strip(),
+                counterparty_nip.strip(),
+                supplier_id,
+                iss,
+                sdate,
+                due,
+                payment_method,
+                bank_account.strip(),
+                calc_net,
+                calc_vat,
+                calc_gross,
+                json.dumps(breakdown, ensure_ascii=False),
+                final_status,
+                paid_at,
+                linked_order_id,
+                notes.strip(),
+            ),
+        )
+        invoice_id = cur.lastrowid
+        for it in prepared_items:
+            conn.execute(
+                "INSERT INTO invoice_items (invoice_id, product_id, raw_name, ean, qty, unit, unit_price_net, vat_rate, net_total, gross_total) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    invoice_id,
+                    it["product_id"],
+                    it["raw_name"],
+                    it["ean"],
+                    it["qty"],
+                    it["unit"],
+                    it["unit_price_net"],
+                    it["vat_rate"],
+                    it["net_total"],
+                    it["gross_total"],
+                ),
+            )
+        if doc_type == "return":
+            stamp = now_iso()
+            for it in prepared_items:
+                if it["product_id"] is None:
+                    continue
+                prod = product_row(conn, shop_id, it["product_id"])
+                new_qty = round(float(prod["stock_qty"]) + it["qty"], 3)
+                conn.execute("UPDATE products SET stock_qty = ?, updated_at = ? WHERE id = ?", (new_qty, stamp, prod["id"]))
+                log_movement(conn, shop_id, prod["id"], it["qty"], f"Zwrot {doc_number}", "return", invoice_id, stamp)
+        if doc_type == "purchase" and auto_create_receipt:
+            matched = [it for it in prepared_items if it["product_id"] is not None]
+            if matched:
+                receipt_id = _create_receipt_in_tx(
+                    conn,
+                    shop_id,
+                    [{"product_id": it["product_id"], "qty": it["qty"], "unit_cost": it["unit_price_net"]} for it in matched],
+                    supplier_id=supplier_id,
+                    invoice_id=invoice_id,
+                    notes=f"Przyjęcie z faktury {doc_number}",
+                    update_purchase_price=True,
+                )
+                conn.execute("UPDATE invoices SET linked_receipt_id = ? WHERE id = ?", (receipt_id, invoice_id))
+        enqueue_event(
+            conn,
+            shop_id,
+            "invoice.created",
+            f"Dokument {doc_number} ({counterparty.strip()}, {calc_gross:.2f} zł brutto)",
+            {"invoice_id": invoice_id, "doc_number": doc_number, "doc_type": doc_type, "total_gross": calc_gross},
+        )
+        return invoice_id
+
+
+def receive_invoice_pz(conn: sqlite3.Connection, shop_id: int, invoice_id: int, update_purchase_price: bool = True) -> tuple[int, int]:
+    with transaction(conn):
+        inv = conn.execute("SELECT * FROM invoices WHERE id = ? AND shop_id = ?", (invoice_id, shop_id)).fetchone()
+        if inv is None:
+            raise NotFoundError(f"Faktura {invoice_id} nie istnieje")
+        if inv["doc_type"] != "purchase":
+            raise InputError("Przyjęcie PZ można utworzyć wyłącznie z faktury zakupu (FZ)")
+        if inv["linked_receipt_id"] is not None:
+            raise ConflictError("Faktura została już przyjęta na magazyn dokumentem PZ")
+        rows = conn.execute("SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY id", (invoice_id,)).fetchall()
+        matched: list[dict] = []
+        for r in rows:
+            pid = r["product_id"]
+            if pid is None and r["ean"]:
+                found = conn.execute("SELECT id FROM products WHERE shop_id = ? AND ean = ? LIMIT 1", (shop_id, r["ean"])).fetchone()
+                if found:
+                    pid = found["id"]
+                    conn.execute("UPDATE invoice_items SET product_id = ? WHERE id = ?", (pid, r["id"]))
+            if pid is not None:
+                matched.append({"product_id": pid, "qty": r["qty"], "unit_cost": r["unit_price_net"]})
+        if not matched:
+            raise InputError("Faktura nie zawiera powiązanych pozycji magazynowych do przyjęcia PZ")
+        receipt_id = _create_receipt_in_tx(
+            conn,
+            shop_id,
+            matched,
+            supplier_id=inv["supplier_id"],
+            invoice_id=invoice_id,
+            notes=f"Przyjęcie z faktury {inv['doc_number']}",
+            update_purchase_price=update_purchase_price,
+        )
+        conn.execute("UPDATE invoices SET linked_receipt_id = ? WHERE id = ?", (receipt_id, invoice_id))
+        enqueue_event(
+            conn,
+            shop_id,
+            "invoice.received_pz",
+            f"Przyjęto PZ z faktury {inv['doc_number']} ({len(matched)} poz.)",
+            {"invoice_id": invoice_id, "receipt_id": receipt_id},
+        )
+        return invoice_id, receipt_id
+
+
+def update_invoice(
+    conn: sqlite3.Connection,
+    shop_id: int,
+    invoice_id: int,
+    status: str | None = None,
+    accounting_exported: bool | None = None,
+) -> None:
+    with transaction(conn):
+        inv = conn.execute("SELECT * FROM invoices WHERE id = ? AND shop_id = ?", (invoice_id, shop_id)).fetchone()
+        if inv is None:
+            raise NotFoundError(f"Faktura {invoice_id} nie istnieje")
+        updates: dict = {}
+        if status is not None:
+            updates["status"] = status
+            if status == "paid" and not inv["paid_at"]:
+                updates["paid_at"] = now_iso()
+            elif status in ("unpaid", "overdue"):
+                updates["paid_at"] = None
+        if accounting_exported is not None:
+            updates["accounting_exported"] = 1 if accounting_exported else 0
+        if not updates:
+            return
+        cols = ", ".join(f"{k} = ?" for k in updates)
+        conn.execute(f"UPDATE invoices SET {cols} WHERE id = ?", [*updates.values(), invoice_id])
+        enqueue_event(
+            conn,
+            shop_id,
+            "invoice.updated",
+            f"Zaktualizowano dokument {inv['doc_number']}",
+            {"invoice_id": invoice_id, **updates},
+        )

@@ -1,0 +1,523 @@
+PC-Market 7 Eksport kartoteki towarowej;Data: 2026-12-14;Magazyn: 01;;;;;;;;;;;;
+Indeks;Kod_kreskowy;PLU;Nazwa_towaru;Marka;Producent;Gramatura;Opakowanie;Grupa_towarowa;JM;Stan_mag;Stan_min;Cena_zakupu_netto;Cena_detal_brutto;PTU;Dostawca
+ZR-0001;5901100000011;1001;Jogurt naturalny Grecki Zott 330g;Zott;Zott;330g;8;;szt;49,00;24;2,02;2,58;C;Mlekpol Dystrybucja
+ZR-0002;5901100000028;1002;Jogurt naturalny Gêsty Pi¹tnica 330g;Pi¹tnica;OSM Pi¹tnica;330g;8;NAB;szt;50,00;24;2,56;3,67;C;Mlekpol Dystrybucja
+ZR-0003;5901100000035;1003;Jogurt naturalny Gêsty Pi¹tnica 400g;Pi¹tnica;OSM Pi¹tnica;400g;8;NAB;szt;11,00;15;2,83;4,02;C;Mlekpol Dystrybucja
+ZR-0004;5901100000042;1004;Jogurt naturalny Gêsty Zott 400g;Zott;Zott;400g;8;NAB;szt;52,00;20;1,81;2,58;C;Mlekpol Dystrybucja
+ZR-0005;5901100000059;1005;Jogurt naturalny Klasyczny Bakoma 150g;Bakoma;Bakoma;150g;8;NAB;szt;4,00;10;2,56;3,79;C;Mlekpol Dystrybucja
+ZR-0006;5901100000066;1006;Jogurt naturalny Klasyczny Pi¹tnica 330g;Pi¹tnica;OSM Pi¹tnica;330g;8;NAB;szt;64,00;20;2,26;2,85;C;Mlekpol Dystrybucja
+ZR-0007;5901100000073;1007;Jogurt naturalny Klasyczny Zott 330g;Zott;Zott;330g;8;NAB;szt;34,00;20;1,78;2,44;C;Mlekpol Dystrybucja
+ZR-0008;5901100000080;1008;Jogurt naturalny Skyr Danone 150g;Danone;Danone;150g;8;NAB;szt;30,00;15;1,72;2,32;C;Mlekpol Dystrybucja
+ZR-0009;5901100000097;1009;Jogurt naturalny Skyr Pi¹tnica 150g;Pi¹tnica;OSM Pi¹tnica;150g;8;NAB;szt;20,00;10;2,68;3,38;C;Mlekpol Dystrybucja
+ZR-0010;5901100000103;1010;Kefir i maœlanka Naturalny Mlekpol 500ml;Mlekpol;Mlekpol;500ml;8;NAB;szt;15,00;10;2,25;2,96;C;Mlekpol Dystrybucja
+ZR-0011;5901100000110;1011;Kefir i maœlanka Stracciatella Bakoma 1L;Bakoma;Bakoma;1L;8;NAB;szt;43,00;15;2,30;3,08;C;Mlekpol Dystrybucja
+ZR-0012;5901100000127;1012;Mas³o ekstra 82% Mlekovita 300g;Mlekovita;Mlekovita;300g;20;NAB;szt;32,00;10;4,80;7,27;C;Mlekpol Dystrybucja
+ZR-0013;5901100000134;1013;Mas³o ekstra 82% President 300g;President;Lactalis;300g;20;NAB;szt;63,00;20;6,03;8,95;C;Mlekpol Dystrybucja
+ZR-0014;5901100000141;1014;Mas³o ekstra 82% £aciate 300g;£aciate;Mlekpol;300g;20;NAB;szt;37,00;24;6,34;8,85;C;Mlekpol Dystrybucja
+ZR-0015;5901100000158;1015;Mas³o ekstra Ose³ka £aciate 200g;£aciate;Mlekpol;200g;20;NAB;szt;31,00;12;5,01;7,10;C;Mlekpol Dystrybucja
+ZR-0016;5901100000165;1016;Mleko UHT 1,5% £aciate 1L;£aciate;Mlekpol;1L;12;NAB;szt;85,00;24;2,41;3,06;C;Mlekpol Dystrybucja
+ZR-0017;5901100000172;1017;Mleko UHT 3,2% Mlekovita 500ml;Mlekovita;Mlekovita;500ml;12;NAB;szt;30,00;15;3,44;5,10;C;Mlekpol Dystrybucja
+ZR-0018;5901100000189;1018;Mleko UHT bez laktozy Polmlek 500ml;Polmlek;Polmlek;500ml;12;NAB;szt;46,00;20;3,28;4,46;C;Mlekpol Dystrybucja
+ZR-0019;5901100000196;1019;Ser ¿ó³ty plastry Edamski Mlekovita 150g;Mlekovita;Mlekovita;150g;10;NAB;szt;16,00;8;4,80;6,69;C;Mlekpol Dystrybucja
+ZR-0020;5901100000202;1020;Ser ¿ó³ty plastry Edamski Sierpc 250g;Sierpc;OSM Sierpc;250g;10;NAB;szt;56,00;20;6,10;8,70;C;Mlekpol Dystrybucja
+ZR-0021;5901100000219;1021;Ser ¿ó³ty plastry Gouda Mlekovita 150g;Mlekovita;Mlekovita;150g;10;NAB;szt;32,00;15;4,80;6,37;C;Mlekpol Dystrybucja
+ZR-0022;5901100000226;1022;Ser ¿ó³ty plastry Maasdamer Mlekovita 135g;Mlekovita;Mlekovita;135g;10;NAB;szt;7,00;10;5,23;7,13;C;Mlekpol Dystrybucja
+ZR-0023;5901100000233;1023;Ser ¿ó³ty plastry Maasdamer Sierpc 135g;Sierpc;OSM Sierpc;135g;10;NAB;szt;67,00;20;6,49;9,67;C;Mlekpol Dystrybucja
+ZR-0024;5901100000240;1024;Ser ¿ó³ty plastry Maasdamer Sierpc 150g;Sierpc;OSM Sierpc;150g;10;NAB;szt;48,00;20;6,33;8,61;C;Mlekpol Dystrybucja
+ZR-0025;5901100000257;1025;Serek wiejski Lekki Mlekovita 500g;Mlekovita;Mlekovita;500g;8;NAB;szt;41,00;12;2,28;3,27;C;Mlekpol Dystrybucja
+ZR-0026;5901100000264;1026;Serek wiejski Lekki Pi¹tnica 200g;Pi¹tnica;OSM Pi¹tnica;200g;8;NAB;szt;52,00;15;1,98;2,65;C;Mlekpol Dystrybucja
+ZR-0027;5901100000271;1027;Serek wiejski Naturalny Pi¹tnica 200g;Pi¹tnica;OSM Pi¹tnica;200g;8;NAB;szt;5,00;20;2,05;2,78;C;Mlekpol Dystrybucja
+ZR-0028;5901100000288;1028;Twaróg Chudy Pi¹tnica 1kg;Pi¹tnica;OSM Pi¹tnica;1kg;6;NAB;szt;49,00;24;5,23;6,71;C;Mlekpol Dystrybucja
+ZR-0029;5901100000295;1029;Twaróg Chudy Pi¹tnica 250g;Pi¹tnica;OSM Pi¹tnica;250g;6;NAB;szt;6,00;15;6,06;9,06;C;Mlekpol Dystrybucja
+ZR-0030;5901100000301;1030;Twaróg Chudy Polmlek 1kg;Polmlek;Polmlek;1kg;6;;szt;61,00;20;5,55;7,29;C;Mlekpol Dystrybucja
+ZR-0031;5901100000318;1031;Twaróg Chudy Polmlek 250g;Polmlek;Polmlek;250g;6;NAB;szt;15,00;10;4,03;5,98;C;Mlekpol Dystrybucja
+ZR-0032;5901100000325;1032;Twaróg Pó³t³usty Polmlek 1kg;Polmlek;Polmlek;1kg;6;NAB;szt;13,00;8;5,25;6,73;C;Mlekpol Dystrybucja
+ZR-0033;5901100000332;1033;Twaróg Sernikowy Mlekovita 1kg;Mlekovita;Mlekovita;1kg;6;NAB;szt;60,00;24;5,54;6,94;C;Mlekpol Dystrybucja
+ZR-0034;5901100000349;1034;Twaróg T³usty Pi¹tnica 1kg;Pi¹tnica;OSM Pi¹tnica;1kg;6;NAB;szt;23,00;15;4,43;5,51;C;Mlekpol Dystrybucja
+ZR-0035;5901100000356;1035;Twaróg T³usty Polmlek 250g;Polmlek;Polmlek;250g;6;;szt;28,00;8;5,99;7,98;C;Mlekpol Dystrybucja
+ZR-0036;5901100000363;1036;Œmietana 18% Krasnystaw 400g;Krasnystaw;OSM Krasnystaw;400g;12;NAB;szt;24,00;15;2,39;3,00;C;Mlekpol Dystrybucja
+ZR-0037;5901100000370;1037;Œmietana 30% Pi¹tnica 330g;Pi¹tnica;OSM Pi¹tnica;330g;12;NAB;szt;24,00;12;2,42;3,54;C;Mlekpol Dystrybucja
+ZR-0038;5901100000387;1038;Œmietana 30% Pi¹tnica 400g;Pi¹tnica;OSM Pi¹tnica;400g;12;NAB;szt;27,00;20;2,95;4,38;C;Mlekpol Dystrybucja
+ZR-0039;5901100000394;1039;Bagietka i ciabatta Czosnkowa K³os 180g;K³os;Piekarnia K³os;180g;10;PIECZ;szt;35,00;10;3,14;4,20;C;Piekarnia Rzemieœlnicza K³os
+ZR-0040;5901100000400;1040;Bagietka i ciabatta Czosnkowa Putka 250g;Putka;Piekarnia Putka;250g;10;PIECZ;szt;23,00;10;2,64;3,50;C;Piekarnia Rzemieœlnicza K³os
+ZR-0041;5901100000417;1041;Bagietka i ciabatta Francuska K³os 250g;K³os;Piekarnia K³os;250g;10;PIECZ;szt;3,00;12;2,50;3,34;C;Piekarnia Rzemieœlnicza K³os
+ZR-0042;5901100000424;1042;Bagietka i ciabatta Rustykalna K³os 250g;K³os;Piekarnia K³os;250g;10;PIECZ;szt;32,00;20;2,53;3,33;C;Piekarnia Rzemieœlnicza K³os
+ZR-0043;5901100000431;1043;Bagietka i ciabatta Z oliwkami K³os 180g;K³os;Piekarnia K³os;180g;10;PIECZ;szt;30,00;20;2,38;3,58;C;Piekarnia Rzemieœlnicza K³os
+ZR-0044;5901100000448;1044;Bu³ka Grahamka K³os 60g;K³os;Piekarnia K³os;60g;20;PIECZ;szt;24,00;8;0,50;0,73;C;Piekarnia Rzemieœlnicza K³os
+ZR-0045;5901100000455;1045;Bu³ka Grahamka Putka 60g;Putka;Piekarnia Putka;60g;20;PIECZ;szt;44,00;12;0,47;0,67;C;Piekarnia Rzemieœlnicza K³os
+ZR-0046;5901100000462;1046;Bu³ka Kajzerka Putka 80g;Putka;Piekarnia Putka;80g;20;PIECZ;szt;23,00;10;0,42;0,57;C;Piekarnia Rzemieœlnicza K³os
+ZR-0047;5901100000479;1047;Bu³ka Kajzerka Putka 90g;Putka;Piekarnia Putka;90g;20;PIECZ;szt;37,00;24;0,57;0,77;C;Piekarnia Rzemieœlnicza K³os
+ZR-0048;5901100000486;1048;Bu³ka Sznytka K³os 80g;K³os;Piekarnia K³os;80g;20;PIECZ;szt;53,00;20;0,50;0,67;C;Piekarnia Rzemieœlnicza K³os
+ZR-0049;5901100000493;1049;Bu³ka Z ziarnami K³os 80g;K³os;Piekarnia K³os;80g;20;PIECZ;szt;20,00;8;0,57;0,77;C;Piekarnia Rzemieœlnicza K³os
+ZR-0050;5901100000509;1050;Chleb Orkiszowy K³os 500g;K³os;Piekarnia K³os;500g;6;PIECZ;szt;55,00;15;3,77;4,84;C;Piekarnia Rzemieœlnicza K³os
+ZR-0051;5901100000516;1051;Chleb Orkiszowy K³os 600g;K³os;Piekarnia K³os;600g;6;PIECZ;szt;45,00;15;4,30;5,69;C;Piekarnia Rzemieœlnicza K³os
+ZR-0052;5901100000523;1052;Chleb Orkiszowy Putka 500g;Putka;Piekarnia Putka;500g;6;PIECZ;szt;20,00;8;3,12;4,63;C;Piekarnia Rzemieœlnicza K³os
+ZR-0053;5901100000530;1053;Chleb Orkiszowy Schulstad 450g;Schulstad;Lantmannen;450g;6;PIECZ;szt;6,00;10;3,25;4,43;C;Piekarnia Rzemieœlnicza K³os
+ZR-0054;5901100000547;1054;Chleb S³onecznikowy K³os 450g;K³os;Piekarnia K³os;450g;6;PIECZ;szt;52,00;15;3,40;4,50;C;Piekarnia Rzemieœlnicza K³os
+ZR-0055;5901100000554;1055;Chleb S³onecznikowy Putka 450g;Putka;Piekarnia Putka;450g;6;PIECZ;szt;44,00;20;3,85;5,83;C;Piekarnia Rzemieœlnicza K³os
+ZR-0056;5901100000561;1056;Chleb S³onecznikowy Putka 500g;Putka;Piekarnia Putka;500g;6;PIECZ;szt;32,00;20;3,96;4,93;C;Piekarnia Rzemieœlnicza K³os
+ZR-0057;5901100000578;1057;Chleb S³onecznikowy Schulstad 500g;Schulstad;Lantmannen;500g;6;PIECZ;szt;6,00;8;2,98;4,23;C;Piekarnia Rzemieœlnicza K³os
+ZR-0058;5901100000585;1058;Chleb Wiejski Schulstad 500g;Schulstad;Lantmannen;500g;6;PIECZ;szt;24,00;15;2,70;3,38;C;Piekarnia Rzemieœlnicza K³os
+ZR-0059;5901100000592;1059;Chleb Wiejski Schulstad 600g;Schulstad;Lantmannen;600g;6;;szt;37,00;15;3,02;4,20;C;Piekarnia Rzemieœlnicza K³os
+ZR-0060;5901100000608;1060;Chleb Wieloziarnisty K³os 600g;K³os;Piekarnia K³os;600g;6;;szt;29,00;12;2,87;3,93;C;Piekarnia Rzemieœlnicza K³os
+ZR-0061;5901100000615;1061;Chleb Wieloziarnisty Putka 450g;Putka;Piekarnia Putka;450g;6;PIECZ;szt;0,00;12;3,24;4,14;C;Piekarnia Rzemieœlnicza K³os
+ZR-0062;5901100000622;1062;Chleb ¯ytni razowy K³os 450g;K³os;Piekarnia K³os;450g;6;PIECZ;szt;29,00;20;3,45;4,80;C;Piekarnia Rzemieœlnicza K³os
+ZR-0063;5901100000639;1063;Chleb ¯ytni razowy K³os 500g;K³os;Piekarnia K³os;500g;6;PIECZ;szt;32,00;10;3,69;5,53;C;Piekarnia Rzemieœlnicza K³os
+ZR-0064;5901100000646;1064;Chleb ¯ytni razowy Putka 450g;Putka;Piekarnia Putka;450g;6;PIECZ;szt;90,00;24;2,64;3,91;C;Piekarnia Rzemieœlnicza K³os
+ZR-0065;5901100000653;1065;Chleb ¯ytni razowy Putka 500g;Putka;Piekarnia Putka;500g;6;PIECZ;szt;39,00;12;4,17;6,04;C;Piekarnia Rzemieœlnicza K³os
+ZR-0066;5901100000660;1066;Chleb ¯ytni razowy Putka 600g;Putka;Piekarnia Putka;600g;6;PIECZ;szt;29,00;10;3,01;4,41;C;Piekarnia Rzemieœlnicza K³os
+ZR-0067;5901100000677;1067;Chleb ¯ytni razowy Schulstad 500g;Schulstad;Lantmannen;500g;6;PIECZ;szt;42,00;20;3,42;4,83;C;Piekarnia Rzemieœlnicza K³os
+ZR-0068;5901100000684;1068;Pieczywo tostowe Pe³noziarniste Schulstad 500g;Schulstad;Lantmannen;500g;8;PIECZ;szt;33,00;10;4,24;6,40;C;Piekarnia Rzemieœlnicza K³os
+ZR-0069;5901100000691;1069;Pieczywo tostowe Pszenne Dan Cake 500g;Dan Cake;Dan Cake;500g;8;PIECZ;szt;52,00;24;3,53;5,24;C;Piekarnia Rzemieœlnicza K³os
+ZR-0070;5901100000707;1070;Wypieki s³odkie Cha³ka z kruszonk¹ K³os 90g;K³os;Piekarnia K³os;90g;12;PIECZ;szt;85,00;24;2,34;3,26;C;Piekarnia Rzemieœlnicza K³os
+ZR-0071;5901100000714;1071;Wypieki s³odkie Croissant maœlany K³os 90g;K³os;Piekarnia K³os;90g;12;PIECZ;szt;12,00;20;2,83;4,02;C;Piekarnia Rzemieœlnicza K³os
+ZR-0072;5901100000721;1072;Wypieki s³odkie Dro¿d¿ówka z serem Dan Cake 110g;Dan Cake;Dan Cake;110g;12;PIECZ;szt;57,00;24;2,56;3,20;C;Piekarnia Rzemieœlnicza K³os
+ZR-0073;5901100000738;1073;Wypieki s³odkie P¹czek z ró¿¹ Dan Cake 110g;Dan Cake;Dan Cake;110g;12;PIECZ;szt;36,00;10;2,19;3,07;C;Piekarnia Rzemieœlnicza K³os
+ZR-0074;5901100000745;1074;Wypieki s³odkie P¹czek z ró¿¹ Dan Cake 90g;Dan Cake;Dan Cake;90g;12;PIECZ;szt;70,00;20;2,80;4,23;C;Piekarnia Rzemieœlnicza K³os
+ZR-0075;5901100000752;1075;Wypieki s³odkie P¹czek z ró¿¹ K³os 350g;K³os;Piekarnia K³os;350g;12;PIECZ;szt;51,00;20;2,94;3,72;C;Piekarnia Rzemieœlnicza K³os
+ZR-0076;5901100000769;1076;Wypieki s³odkie P¹czek z ró¿¹ K³os 90g;K³os;Piekarnia K³os;90g;12;PIECZ;szt;36,00;15;2,21;2,79;C;Piekarnia Rzemieœlnicza K³os
+ZR-0077;5901100000776;1077;Kabanosy Chili Tarczyñski 105g;Tarczyñski;Tarczyñski SA;105g;12;WEDL;szt;18,00;24;6,02;8,08;C;Zak³ady Miêsne Kresy
+ZR-0078;5901100000783;1078;Kabanosy Chili Tarczyñski 95g;Tarczyñski;Tarczyñski SA;95g;12;WEDL;szt;12,00;8;5,46;7,75;C;Zak³ady Miêsne Kresy
+ZR-0079;5901100000790;1079;Kabanosy Drobiowe Soko³ów 95g;Soko³ów;Soko³ów SA;95g;12;WEDL;szt;38,00;10;6,40;9,20;C;Zak³ady Miêsne Kresy
+ZR-0080;5901100000806;1080;Kabanosy Exclusive wieprzowe Morliny 120g;Morliny;Animex;120g;12;WEDL;szt;30,00;20;5,71;8,31;C;Zak³ady Miêsne Kresy
+ZR-0081;5901100000813;1081;Kabanosy Exclusive wieprzowe Morliny 95g;Morliny;Animex;95g;12;WEDL;szt;70,00;20;6,48;9,04;C;Zak³ady Miêsne Kresy
+ZR-0082;5901100000820;1082;Kabanosy Exclusive wieprzowe Soko³ów 120g;Soko³ów;Soko³ów SA;120g;12;WEDL;szt;32,00;20;4,78;6,62;C;Zak³ady Miêsne Kresy
+ZR-0083;5901100000837;1083;Kabanosy Z serem Morliny 105g;Morliny;Animex;105g;12;WEDL;szt;20,00;8;5,99;8,46;C;Zak³ady Miêsne Kresy
+ZR-0084;5901100000844;1084;Kabanosy Z serem Morliny 95g;Morliny;Animex;95g;12;WEDL;szt;40,00;20;4,95;7,02;C;Zak³ady Miêsne Kresy
+ZR-0085;5901100000851;1085;Kabanosy Z serem Soko³ów 120g;Soko³ów;Soko³ów SA;120g;12;WEDL;szt;44,00;20;5,63;7,55;C;Zak³ady Miêsne Kresy
+ZR-0086;5901100000868;1086;Kie³basa Myœliwska Krakus 300g;Krakus;Animex;300g;8;WEDL;szt;7,00;24;11,84;15,75;C;Zak³ady Miêsne Kresy
+ZR-0087;5901100000875;1087;Kie³basa Podwawelska Krakus 300g;Krakus;Animex;300g;8;WEDL;szt;13,00;10;10,68;13,54;C;Zak³ady Miêsne Kresy
+ZR-0088;5901100000882;1088;Kie³basa Podwawelska Soko³ów 250g;Soko³ów;Soko³ów SA;250g;8;;szt;72,00;24;8,91;11,93;C;Zak³ady Miêsne Kresy
+ZR-0089;5901100000899;1089;Kie³basa Podwawelska Soko³ów 300g;Soko³ów;Soko³ów SA;300g;8;WEDL;szt;27,00;15;11,09;14,57;C;Zak³ady Miêsne Kresy
+ZR-0090;5901100000905;1090;Kie³basa Œl¹ska Krakus 300g;Krakus;Animex;300g;8;WEDL;szt;17,00;12;11,80;17,29;C;Zak³ady Miêsne Kresy
+ZR-0091;5901100000912;1091;Parówki Classic Berlinki 220g;Berlinki;Animex;220g;10;WEDL;szt;41,00;12;5,29;7,90;C;Zak³ady Miêsne Kresy
+ZR-0092;5901100000929;1092;Parówki Classic Soko³ów 250g;Soko³ów;Soko³ów SA;250g;10;WEDL;szt;32,00;10;6,05;8,72;C;Zak³ady Miêsne Kresy
+ZR-0093;5901100000936;1093;Parówki Z serem Berlinki 250g;Berlinki;Animex;250g;10;WEDL;szt;33,00;20;4,95;6,42;C;Zak³ady Miêsne Kresy
+ZR-0094;5901100000943;1094;Parówki Z szynki Berlinki 220g;Berlinki;Animex;220g;10;WEDL;szt;10,00;24;5,64;7,65;C;Zak³ady Miêsne Kresy
+ZR-0095;5901100000950;1095;Parówki Z szynki Soko³ów 220g;Soko³ów;Soko³ów SA;220g;10;WEDL;szt;9,00;15;4,98;6,30;C;Zak³ady Miêsne Kresy
+ZR-0096;5901100000967;1096;Parówki Z szynki Tarczyñski 250g;Tarczyñski;Tarczyñski SA;250g;10;WEDL;szt;63,00;20;4,55;6,14;C;Zak³ady Miêsne Kresy
+ZR-0097;5901100000974;1097;Polêdwica i salami Boczek wêdzony Soko³ów 120g;Soko³ów;Soko³ów SA;120g;10;WEDL;szt;53,00;24;4,40;6,01;C;Zak³ady Miêsne Kresy
+ZR-0098;5901100000981;1098;Polêdwica i salami Boczek wêdzony Tarczyñski 100g;Tarczyñski;Tarczyñski SA;100g;10;WEDL;szt;89,00;24;6,25;9,46;C;Zak³ady Miêsne Kresy
+ZR-0099;5901100000998;1099;Polêdwica i salami Salami klasyczne Krakus 100g;Krakus;Animex;100g;10;WEDL;szt;15,00;8;5,97;8,43;C;Zak³ady Miêsne Kresy
+ZR-0100;5901100001001;1100;Polêdwica i salami Sopocka Krakus 100g;Krakus;Animex;100g;10;WEDL;szt;19,00;12;6,55;8,37;C;Zak³ady Miêsne Kresy
+ZR-0101;5901100001018;1101;Polêdwica i salami Sopocka Soko³ów 100g;Soko³ów;Soko³ów SA;100g;10;WEDL;szt;16,00;8;5,47;8,22;C;Zak³ady Miêsne Kresy
+ZR-0102;5901100001025;1102;Polêdwica i salami Sopocka Tarczyñski 100g;Tarczyñski;Tarczyñski SA;100g;10;WEDL;szt;21,00;10;4,73;6,58;C;Zak³ady Miêsne Kresy
+ZR-0103;5901100001032;1103;Polêdwica i salami Sopocka Tarczyñski 120g;Tarczyñski;Tarczyñski SA;120g;10;WEDL;szt;31,00;10;5,59;7,11;C;Zak³ady Miêsne Kresy
+ZR-0104;5901100001049;1104;Polêdwica i salami £ososiowa Krakus 200g;Krakus;Animex;200g;10;WEDL;szt;11,00;8;4,69;6,96;C;Zak³ady Miêsne Kresy
+ZR-0105;5901100001056;1105;Polêdwica i salami £ososiowa Soko³ów 100g;Soko³ów;Soko³ów SA;100g;10;WEDL;szt;31,00;15;4,82;6,88;C;Zak³ady Miêsne Kresy
+ZR-0106;5901100001063;1106;Polêdwica i salami £ososiowa Tarczyñski 100g;Tarczyñski;Tarczyñski SA;100g;10;WEDL;szt;41,00;15;5,41;7,49;C;Zak³ady Miêsne Kresy
+ZR-0107;5901100001070;1107;Polêdwica i salami £ososiowa Tarczyñski 120g;Tarczyñski;Tarczyñski SA;120g;10;WEDL;szt;3,00;12;5,69;8,13;C;Zak³ady Miêsne Kresy
+ZR-0108;5901100001087;1108;Szynka plastry Babuni Soko³ów 120g;Soko³ów;Soko³ów SA;120g;10;WEDL;szt;33,00;15;4,36;5,94;C;Zak³ady Miêsne Kresy
+ZR-0109;5901100001094;1109;Szynka plastry Gotowana Krakus 100g;Krakus;Animex;100g;10;WEDL;szt;68,00;24;6,06;8,45;C;Zak³ady Miêsne Kresy
+ZR-0110;5901100001100;1110;Szynka plastry Gotowana Morliny 100g;Morliny;Animex;100g;10;WEDL;szt;26,00;8;5,10;6,74;C;Zak³ady Miêsne Kresy
+ZR-0111;5901100001117;1111;Szynka plastry Z kot³a Soko³ów 120g;Soko³ów;Soko³ów SA;120g;10;WEDL;szt;24,00;8;6,06;9,01;C;Zak³ady Miêsne Kresy
+ZR-0112;5901100001124;1112;Wêdliny na wagê Baleron wêdzony luz Soko³ów 1kg;Soko³ów;Soko³ów SA;1kg;1;WEDL;kg;45,00;12;26,00;35,61;C;Zak³ady Miêsne Kresy
+ZR-0113;5901100001131;1113;Wêdliny na wagê Szynka wiejska luz Kresy 1kg;Kresy;ZM Kresy;1kg;1;WEDL;kg;19,00;8;37,25;56,47;C;Zak³ady Miêsne Kresy
+ZR-0114;5901100001148;1114;Owoce jagodowe i cytrusy Awokado Hass Bronisze 500g;Bronisze;Gie³da Bronisze;500g;6;OWOC.WARZ;szt;43,00;15;5,20;6,96;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0115;5901100001155;1115;Owoce jagodowe i cytrusy Awokado Hass Sad Polski 125g;Sad Polski;Gie³da Bronisze;125g;6;OWOC.WARZ;szt;40,00;15;7,20;10,46;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0116;5901100001162;1116;Owoce jagodowe i cytrusy Borówka amerykañska Sad Polski 125g;Sad Polski;Gie³da Bronisze;125g;6;OWOC.WARZ;szt;43,00;15;5,28;7,01;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0117;5901100001179;1117;Owoce jagodowe i cytrusy Borówka amerykañska Sad Polski 500g;Sad Polski;Gie³da Bronisze;500g;6;;szt;59,00;20;7,39;11,16;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0118;5901100001186;1118;Owoce jagodowe i cytrusy Imbir korzeñ Bronisze 500g;Bronisze;Gie³da Bronisze;500g;6;OWOC.WARZ;szt;25,00;10;7,75;9,99;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0119;5901100001193;1119;Owoce jagodowe i cytrusy Kiwi koszyk Bronisze 500g;Bronisze;Gie³da Bronisze;500g;6;OWOC.WARZ;szt;9,00;24;5,79;7,48;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0120;5901100001209;1120;Owoce jagodowe i cytrusy Kiwi koszyk Sad Polski 250g;Sad Polski;Gie³da Bronisze;250g;6;OWOC.WARZ;szt;60,00;20;5,58;8,19;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0121;5901100001216;1121;Owoce jagodowe i cytrusy Kiwi koszyk Sad Polski 500g;Sad Polski;Gie³da Bronisze;500g;6;OWOC.WARZ;szt;26,00;15;7,53;10,62;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0122;5901100001223;1122;Owoce jagodowe i cytrusy Maliny Bronisze 500g;Bronisze;Gie³da Bronisze;500g;6;OWOC.WARZ;szt;24,00;10;4,93;6,96;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0123;5901100001230;1123;Owoce na wagê Banany Bronisze 1kg;Bronisze;Gie³da Bronisze;1kg;1;OWOC.WARZ;kg;27,00;10;5,37;7,77;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0124;5901100001247;1124;Owoce na wagê Banany Sad Polski 1kg;Sad Polski;Gie³da Bronisze;1kg;1;OWOC.WARZ;kg;3,00;6;5,29;6,64;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0125;5901100001254;1125;Owoce na wagê Gruszki Konferencja Sad Polski 1kg;Sad Polski;Gie³da Bronisze;1kg;1;OWOC.WARZ;kg;20,00;8;3,86;5,61;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0126;5901100001261;1126;Owoce na wagê Jab³ka Gala Bronisze 1kg;Bronisze;Gie³da Bronisze;1kg;1;OWOC.WARZ;kg;17,00;12;4,16;5,40;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0127;5901100001278;1127;Owoce na wagê Mandarynki Bronisze 1kg;Bronisze;Gie³da Bronisze;1kg;1;OWOC.WARZ;kg;29,00;12;5,54;7,39;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0128;5901100001285;1128;Owoce na wagê Mandarynki Sad Polski 1kg;Sad Polski;Gie³da Bronisze;1kg;1;OWOC.WARZ;kg;24,00;8;5,59;7,12;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0129;5901100001292;1129;Warzywa na wagê Cebula ¿ó³ta Bronisze 1kg;Bronisze;Gie³da Bronisze;1kg;1;OWOC.WARZ;kg;0,00;6;4,05;5,51;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0130;5901100001308;1130;Warzywa paczkowane Broku³ sztuka Bronisze 500g;Bronisze;Gie³da Bronisze;500g;8;OWOC.WARZ;szt;13,00;8;3,71;5,56;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0131;5901100001315;1131;Warzywa paczkowane Broku³ sztuka Fit&Easy 250g;Fit&Easy;Green Factory;250g;8;OWOC.WARZ;szt;18,00;8;3,96;5,45;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0132;5901100001322;1132;Warzywa paczkowane Broku³ sztuka Fit&Easy 500g;Fit&Easy;Green Factory;500g;8;;szt;42,00;15;5,02;7,24;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0133;5901100001339;1133;Warzywa paczkowane Kalafior sztuka Bronisze 100g;Bronisze;Gie³da Bronisze;100g;8;OWOC.WARZ;szt;26,00;12;5,01;6,41;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0134;5901100001346;1134;Warzywa paczkowane Kalafior sztuka Bronisze 250g;Bronisze;Gie³da Bronisze;250g;8;OWOC.WARZ;szt;30,00;12;4,70;6,51;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0135;5901100001353;1135;Warzywa paczkowane Kalafior sztuka Bronisze 500g;Bronisze;Gie³da Bronisze;500g;8;OWOC.WARZ;szt;18,00;12;4,00;5,74;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0136;5901100001360;1136;Warzywa paczkowane Kalafior sztuka Fit&Easy 250g;Fit&Easy;Green Factory;250g;8;OWOC.WARZ;szt;50,00;15;3,91;5,77;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0137;5901100001377;1137;Warzywa paczkowane Mix sa³at Fit&Easy 250g;Fit&Easy;Green Factory;250g;8;;szt;54,00;24;3,99;5,71;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0138;5901100001384;1138;Warzywa paczkowane Pieczarki bia³e Bronisze 250g;Bronisze;Gie³da Bronisze;250g;8;OWOC.WARZ;szt;29,00;10;4,96;6,30;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0139;5901100001391;1139;Warzywa paczkowane Pieczarki bia³e Bronisze 500g;Bronisze;Gie³da Bronisze;500g;8;OWOC.WARZ;szt;5,00;8;3,83;5,44;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0140;5901100001407;1140;Warzywa paczkowane Pieczarki bia³e Fit&Easy 250g;Fit&Easy;Green Factory;250g;8;;szt;12,00;8;4,23;5,73;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0141;5901100001414;1141;Warzywa paczkowane Pieczarki bia³e Fit&Easy 500g;Fit&Easy;Green Factory;500g;8;OWOC.WARZ;szt;42,00;12;4,23;5,95;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0142;5901100001421;1142;Warzywa paczkowane Pomidorki koktajlowe Bronisze 100g;Bronisze;Gie³da Bronisze;100g;8;OWOC.WARZ;szt;19,00;8;4,56;6,66;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0143;5901100001438;1143;Warzywa paczkowane Pomidorki koktajlowe Bronisze 500g;Bronisze;Gie³da Bronisze;500g;8;OWOC.WARZ;szt;28,00;20;4,97;7,13;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0144;5901100001445;1144;Warzywa paczkowane Pomidorki koktajlowe Fit&Easy 100g;Fit&Easy;Green Factory;100g;8;OWOC.WARZ;szt;5,00;24;3,28;4,21;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0145;5901100001452;1145;Warzywa paczkowane Rukola myta Bronisze 500g;Bronisze;Gie³da Bronisze;500g;8;OWOC.WARZ;szt;65,00;20;4,52;6,23;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0146;5901100001469;1146;Warzywa paczkowane Rukola myta Fit&Easy 100g;Fit&Easy;Green Factory;100g;8;;szt;45,00;15;3,60;5,31;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0147;5901100001476;1147;Warzywa paczkowane Rzodkiewka pêczek Bronisze 250g;Bronisze;Gie³da Bronisze;250g;8;OWOC.WARZ;szt;22,00;12;3,98;4,95;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0148;5901100001483;1148;Warzywa paczkowane Rzodkiewka pêczek Fit&Easy 500g;Fit&Easy;Green Factory;500g;8;OWOC.WARZ;szt;0,00;10;3,46;4,66;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0149;5901100001490;1149;Warzywa paczkowane Szpinak baby Fit&Easy 100g;Fit&Easy;Green Factory;100g;8;OWOC.WARZ;szt;34,00;10;3,81;4,83;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0150;5901100001506;1150;Warzywa paczkowane Szpinak baby Fit&Easy 500g;Fit&Easy;Green Factory;500g;8;OWOC.WARZ;szt;39,00;12;4,67;5,83;C;Gie³da Owocowo-Warzywna Bronisze Hurt
+ZR-0151;5901100001513;1151;Herbata mro¿ona Cytryna FuzeTea 1,5L;FuzeTea;Coca-Cola HBC;1,5L;12;NAPOJE GAZ.;szt;18,00;8;3,48;5,09;A;EuroCash Napoje i Wody
+ZR-0152;5901100001520;1152;Napój energetyczny Classic Monster 250ml;Monster;Monster Beverage;250ml;24;NAPOJE GAZ.;szt;69,00;20;4,15;6,13;A;EuroCash Napoje i Wody
+ZR-0153;5901100001537;1153;Napój energetyczny Mango Loco Monster 500ml;Monster;Monster Beverage;500ml;24;NAPOJE GAZ.;szt;41,00;15;3,35;4,48;A;EuroCash Napoje i Wody
+ZR-0154;5901100001544;1154;Napój energetyczny Mango Loco Red Bull 250ml;Red Bull;Red Bull;250ml;24;NAPOJE GAZ.;szt;70,00;20;4,33;6,44;A;EuroCash Napoje i Wody
+ZR-0155;5901100001551;1155;Napój energetyczny Mango Loco Tiger 250ml;Tiger;Maspex;250ml;24;NAPOJE GAZ.;szt;76,00;24;4,03;5,69;A;EuroCash Napoje i Wody
+ZR-0156;5901100001568;1156;Napój energetyczny Sugarfree Monster 250ml;Monster;Monster Beverage;250ml;24;NAPOJE GAZ.;szt;52,00;24;3,54;5,10;A;EuroCash Napoje i Wody
+ZR-0157;5901100001575;1157;Napój energetyczny Sugarfree Red Bull 250ml;Red Bull;Red Bull;250ml;24;NAPOJE GAZ.;szt;30,00;10;4,14;6,20;A;EuroCash Napoje i Wody
+ZR-0158;5901100001582;1158;Napój energetyczny Sugarfree Tiger 250ml;Tiger;Maspex;250ml;24;NAPOJE GAZ.;szt;24,00;8;4,49;5,75;A;EuroCash Napoje i Wody
+ZR-0159;5901100001599;1159;Napój energetyczny Ultra White Monster 500ml;Monster;Monster Beverage;500ml;24;NAPOJE GAZ.;szt;50,00;15;4,81;6,35;A;EuroCash Napoje i Wody
+ZR-0160;5901100001605;1160;Napój energetyczny Ultra White Red Bull 250ml;Red Bull;Red Bull;250ml;24;NAPOJE GAZ.;szt;29,00;12;3,67;5,54;A;EuroCash Napoje i Wody
+ZR-0161;5901100001612;1161;Napój energetyczny Ultra White Red Bull 500ml;Red Bull;Red Bull;500ml;24;NAPOJE GAZ.;szt;84,00;24;3,38;4,58;A;EuroCash Napoje i Wody
+ZR-0162;5901100001629;1162;Napój energetyczny Ultra White Tiger 250ml;Tiger;Maspex;250ml;24;NAPOJE GAZ.;szt;48,00;24;4,14;6,06;A;EuroCash Napoje i Wody
+ZR-0163;5901100001636;1163;Napój gazowany Cytryna-Limonka Coca-Cola 1,5L;Coca-Cola;Coca-Cola HBC;1,5L;12;NAPOJE GAZ.;szt;47,00;20;2,64;3,56;A;EuroCash Napoje i Wody
+ZR-0164;5901100001643;1164;Napój gazowany Cytryna-Limonka Fanta 1,5L;Fanta;Coca-Cola HBC;1,5L;12;NAPOJE GAZ.;szt;51,00;15;3,71;4,89;A;EuroCash Napoje i Wody
+ZR-0165;5901100001650;1165;Napój gazowany Cytryna-Limonka Mirinda 850ml;Mirinda;PepsiCo;850ml;12;NAPOJE GAZ.;szt;22,00;8;4,16;5,40;A;EuroCash Napoje i Wody
+ZR-0166;5901100001667;1166;Napój gazowany Cytryna-Limonka Pepsi 850ml;Pepsi;PepsiCo;850ml;12;NAPOJE GAZ.;szt;40,00;12;2,98;4,01;A;EuroCash Napoje i Wody
+ZR-0167;5901100001674;1167;Napój gazowany Cytryna-Limonka Sprite 330ml;Sprite;Coca-Cola HBC;330ml;12;NAPOJE GAZ.;szt;32,00;10;3,62;4,71;A;EuroCash Napoje i Wody
+ZR-0168;5901100001681;1168;Napój gazowany Cytryna-Limonka Sprite 500ml;Sprite;Coca-Cola HBC;500ml;12;NAPOJE GAZ.;szt;27,00;12;3,05;4,46;A;EuroCash Napoje i Wody
+ZR-0169;5901100001698;1169;Napój gazowany Original Mirinda 1,5L;Mirinda;PepsiCo;1,5L;12;NAPOJE GAZ.;szt;43,00;15;3,82;4,88;A;EuroCash Napoje i Wody
+ZR-0170;5901100001704;1170;Napój gazowany Original Pepsi 1,5L;Pepsi;PepsiCo;1,5L;12;NAPOJE GAZ.;szt;86,00;24;3,52;4,68;A;EuroCash Napoje i Wody
+ZR-0171;5901100001711;1171;Napój gazowany Original Sprite 850ml;Sprite;Coca-Cola HBC;850ml;12;NAPOJE GAZ.;szt;27,00;8;2,79;4,06;A;EuroCash Napoje i Wody
+ZR-0172;5901100001728;1172;Napój gazowany Pomarañcza Coca-Cola 1,5L;Coca-Cola;Coca-Cola HBC;1,5L;12;NAPOJE GAZ.;szt;9,00;12;3,15;4,30;A;EuroCash Napoje i Wody
+ZR-0173;5901100001735;1173;Napój gazowany Tonic Coca-Cola 330ml;Coca-Cola;Coca-Cola HBC;330ml;12;NAPOJE GAZ.;szt;41,00;15;3,42;5,07;A;EuroCash Napoje i Wody
+ZR-0174;5901100001742;1174;Napój gazowany Tonic Coca-Cola 850ml;Coca-Cola;Coca-Cola HBC;850ml;12;NAPOJE GAZ.;szt;66,00;20;3,72;5,14;A;EuroCash Napoje i Wody
+ZR-0175;5901100001759;1175;Napój gazowany Tonic Fanta 330ml;Fanta;Coca-Cola HBC;330ml;12;;szt;36,00;12;3,30;4,29;A;EuroCash Napoje i Wody
+ZR-0176;5901100001766;1176;Napój gazowany Tonic Mirinda 850ml;Mirinda;PepsiCo;850ml;12;NAPOJE GAZ.;szt;36,00;15;2,57;3,68;A;EuroCash Napoje i Wody
+ZR-0177;5901100001773;1177;Napój gazowany Tonic Schweppes 330ml;Schweppes;Suntory;330ml;12;NAPOJE GAZ.;szt;35,00;15;3,88;5,01;A;EuroCash Napoje i Wody
+ZR-0178;5901100001780;1178;Napój gazowany Tonic Schweppes 500ml;Schweppes;Suntory;500ml;12;NAPOJE GAZ.;szt;82,00;24;3,29;4,85;A;EuroCash Napoje i Wody
+ZR-0179;5901100001797;1179;Napój gazowany Tonic Sprite 850ml;Sprite;Coca-Cola HBC;850ml;12;NAPOJE GAZ.;szt;71,00;20;2,87;3,89;A;EuroCash Napoje i Wody
+ZR-0180;5901100001803;1180;Napój gazowany Zero Cukru Coca-Cola 330ml;Coca-Cola;Coca-Cola HBC;330ml;12;NAPOJE GAZ.;szt;18,00;8;3,00;3,92;A;EuroCash Napoje i Wody
+ZR-0181;5901100001810;1181;Napój gazowany Zero Cukru Coca-Cola 850ml;Coca-Cola;Coca-Cola HBC;850ml;12;NAPOJE GAZ.;szt;69,00;24;3,24;4,28;A;EuroCash Napoje i Wody
+ZR-0182;5901100001827;1182;Napój gazowany Zero Cukru Fanta 850ml;Fanta;Coca-Cola HBC;850ml;12;NAPOJE GAZ.;szt;30,00;12;2,75;3,43;A;EuroCash Napoje i Wody
+ZR-0183;5901100001834;1183;Napój gazowany Zero Cukru Mirinda 500ml;Mirinda;PepsiCo;500ml;12;NAPOJE GAZ.;szt;28,00;8;3,42;4,94;A;EuroCash Napoje i Wody
+ZR-0184;5901100001841;1184;Napój gazowany Zero Cukru Sprite 500ml;Sprite;Coca-Cola HBC;500ml;12;NAPOJE GAZ.;szt;47,00;15;2,97;4,03;A;EuroCash Napoje i Wody
+ZR-0185;5901100001858;1185;Napój gazowany Zero Cukru Sprite 850ml;Sprite;Coca-Cola HBC;850ml;12;NAPOJE GAZ.;szt;5,00;10;3,50;5,31;A;EuroCash Napoje i Wody
+ZR-0186;5901100001865;1186;Oran¿ada 3 Cytryny Zbyszko 1,25L;Zbyszko;Zbyszko Company;1,25L;6;NAPOJE GAZ.;szt;24,00;15;3,64;5,27;A;EuroCash Napoje i Wody
+ZR-0187;5901100001872;1187;Oran¿ada 3 Pomarañcze Helena 400ml;Helena;Colian;400ml;6;NAPOJE GAZ.;szt;17,00;12;3,13;4,09;A;EuroCash Napoje i Wody
+ZR-0188;5901100001889;1188;Izotonik Multifruit 4Move 750ml;4Move;FoodCare;750ml;6;WODY.SOKI;szt;26,00;8;3,79;4,87;A;EuroCash Napoje i Wody
+ZR-0189;5901100001896;1189;Izotonik Multifruit Oshee 750ml;Oshee;Oshee Polska;750ml;6;WODY.SOKI;szt;25,00;8;3,80;5,08;A;EuroCash Napoje i Wody
+ZR-0190;5901100001902;1190;Izotonik Zero cukru 4Move 750ml;4Move;FoodCare;750ml;6;WODY.SOKI;szt;17,00;8;2,75;4,14;A;EuroCash Napoje i Wody
+ZR-0191;5901100001919;1191;Napój owocowy i nektar Brzoskwinia Tarczyn 250ml;Tarczyn;Maspex;250ml;12;WODY.SOKI;szt;7,00;24;2,77;4,19;A;EuroCash Napoje i Wody
+ZR-0192;5901100001926;1192;Napój owocowy i nektar Czarny bez Kubuœ 250ml;Kubuœ;Maspex;250ml;12;WODY.SOKI;szt;33,00;15;3,77;4,91;A;EuroCash Napoje i Wody
+ZR-0193;5901100001933;1193;Napój owocowy i nektar Czarny bez Tarczyn 1L;Tarczyn;Maspex;1L;12;WODY.SOKI;szt;70,00;24;3,73;5,48;A;EuroCash Napoje i Wody
+ZR-0194;5901100001940;1194;Napój owocowy i nektar Czarny bez Tymbark 1L;Tymbark;Maspex;1L;12;WODY.SOKI;szt;87,00;24;3,52;4,73;A;EuroCash Napoje i Wody
+ZR-0195;5901100001957;1195;Napój owocowy i nektar Czarny bez Tymbark 250ml;Tymbark;Maspex;250ml;12;WODY.SOKI;szt;16,00;10;2,44;3,10;A;EuroCash Napoje i Wody
+ZR-0196;5901100001964;1196;Napój owocowy i nektar Jab³ko-Miêta Tarczyn 300ml;Tarczyn;Maspex;300ml;12;WODY.SOKI;szt;15,00;8;2,56;3,20;A;EuroCash Napoje i Wody
+ZR-0197;5901100001971;1197;Napój owocowy i nektar Jab³ko-Miêta Tymbark 250ml;Tymbark;Maspex;250ml;12;;szt;48,00;24;2,38;3,62;A;EuroCash Napoje i Wody
+ZR-0198;5901100001988;1198;Napój owocowy i nektar Jab³ko-Wiœnia Tarczyn 1L;Tarczyn;Maspex;1L;12;WODY.SOKI;szt;18,00;8;3,55;5,26;A;EuroCash Napoje i Wody
+ZR-0199;5901100001995;1199;Napój owocowy i nektar Jab³ko-Wiœnia Tymbark 1L;Tymbark;Maspex;1L;12;WODY.SOKI;szt;23,00;12;3,39;4,51;A;EuroCash Napoje i Wody
+ZR-0200;5901100002008;1200;Napój owocowy i nektar Jab³ko-Wiœnia Tymbark 300ml;Tymbark;Maspex;300ml;12;WODY.SOKI;szt;46,00;15;2,68;3,56;A;EuroCash Napoje i Wody
+ZR-0201;5901100002015;1201;Napój owocowy i nektar Marchew-Malina Kubuœ 250ml;Kubuœ;Maspex;250ml;12;WODY.SOKI;szt;0,00;10;2,56;3,40;A;EuroCash Napoje i Wody
+ZR-0202;5901100002022;1202;Napój owocowy i nektar Marchew-Malina Kubuœ 300ml;Kubuœ;Maspex;300ml;12;WODY.SOKI;szt;39,00;15;3,50;4,62;A;EuroCash Napoje i Wody
+ZR-0203;5901100002039;1203;Napój owocowy i nektar Marchew-Malina Tarczyn 1L;Tarczyn;Maspex;1L;12;WODY.SOKI;szt;28,00;10;3,44;4,81;A;EuroCash Napoje i Wody
+ZR-0204;5901100002046;1204;Napój owocowy i nektar Marchew-Malina Tarczyn 250ml;Tarczyn;Maspex;250ml;12;;szt;31,00;10;3,39;4,48;A;EuroCash Napoje i Wody
+ZR-0205;5901100002053;1205;Napój owocowy i nektar Marchew-Malina Tarczyn 2L;Tarczyn;Maspex;2L;12;WODY.SOKI;szt;29,00;10;3,66;5,53;A;EuroCash Napoje i Wody
+ZR-0206;5901100002060;1206;Napój owocowy i nektar Marchew-Malina Tarczyn 300ml;Tarczyn;Maspex;300ml;12;WODY.SOKI;szt;51,00;15;3,70;5,57;A;EuroCash Napoje i Wody
+ZR-0207;5901100002077;1207;Napój owocowy i nektar Marchew-Malina Tymbark 300ml;Tymbark;Maspex;300ml;12;WODY.SOKI;szt;28,00;20;2,66;3,56;A;EuroCash Napoje i Wody
+ZR-0208;5901100002084;1208;Sok 100% Czarna porzeczka Hortex 1L;Hortex;Hortex;1L;12;WODY.SOKI;szt;31,00;12;3,01;4,41;A;EuroCash Napoje i Wody
+ZR-0209;5901100002091;1209;Sok 100% Czarna porzeczka Tymbark 1L;Tymbark;Maspex;1L;12;WODY.SOKI;szt;72,00;20;3,48;4,62;A;EuroCash Napoje i Wody
+ZR-0210;5901100002107;1210;Sok 100% Czarna porzeczka Tymbark 300ml;Tymbark;Maspex;300ml;12;WODY.SOKI;szt;0,00;20;3,72;5,28;A;EuroCash Napoje i Wody
+ZR-0211;5901100002114;1211;Sok 100% Grejpfrut Fortuna 1L;Fortuna;Agros Nova;1L;12;WODY.SOKI;szt;54,00;15;3,75;4,99;A;EuroCash Napoje i Wody
+ZR-0212;5901100002121;1212;Sok 100% Grejpfrut Tymbark 1L;Tymbark;Maspex;1L;12;WODY.SOKI;szt;35,00;15;4,15;5,73;A;EuroCash Napoje i Wody
+ZR-0213;5901100002138;1213;Sok 100% Jab³ko Fortuna 1L;Fortuna;Agros Nova;1L;12;WODY.SOKI;szt;62,00;24;4,24;5,39;A;EuroCash Napoje i Wody
+ZR-0214;5901100002145;1214;Sok 100% Jab³ko Fortuna 300ml;Fortuna;Agros Nova;300ml;12;WODY.SOKI;szt;28,00;8;3,27;4,20;A;EuroCash Napoje i Wody
+ZR-0215;5901100002152;1215;Sok 100% Jab³ko Hortex 1L;Hortex;Hortex;1L;12;WODY.SOKI;szt;42,00;15;3,12;4,25;A;EuroCash Napoje i Wody
+ZR-0216;5901100002169;1216;Sok 100% Multiwitamina Fortuna 300ml;Fortuna;Agros Nova;300ml;12;WODY.SOKI;szt;14,00;10;3,04;4,50;A;EuroCash Napoje i Wody
+ZR-0217;5901100002176;1217;Sok 100% Multiwitamina Tymbark 300ml;Tymbark;Maspex;300ml;12;WODY.SOKI;szt;8,00;15;3,99;5,14;A;EuroCash Napoje i Wody
+ZR-0218;5901100002183;1218;Sok 100% Pomarañcza Fortuna 1L;Fortuna;Agros Nova;1L;12;WODY.SOKI;szt;52,00;15;3,82;5,12;A;EuroCash Napoje i Wody
+ZR-0219;5901100002190;1219;Woda mineralna Lekko gazowana Cisowianka 1,5L;Cisowianka;Na³êczów Zdrój;1,5L;6;WODY.SOKI;szt;24,00;8;2,03;2,77;A;EuroCash Napoje i Wody
+ZR-0220;5901100002206;1220;Woda mineralna Lekko gazowana Cisowianka 500ml;Cisowianka;Na³êczów Zdrój;500ml;6;;szt;28,00;10;1,52;2,09;A;EuroCash Napoje i Wody
+ZR-0221;5901100002213;1221;Woda mineralna Mocno gazowana ¯ywiec Zdrój 1,5L;¯ywiec Zdrój;¯ywiec Zdrój;1,5L;6;WODY.SOKI;szt;29,00;12;2,25;3,23;A;EuroCash Napoje i Wody
+ZR-0222;5901100002220;1222;Woda mineralna Mocno gazowana ¯ywiec Zdrój 6x1,5L;¯ywiec Zdrój;¯ywiec Zdrój;6x1,5L;6;WODY.SOKI;szt;37,00;24;2,00;2,81;A;EuroCash Napoje i Wody
+ZR-0223;5901100002237;1223;Woda mineralna Niegazowana Muszynianka 6x1,5L;Muszynianka;Muszynianka;6x1,5L;6;WODY.SOKI;szt;40,00;12;2,33;3,21;A;EuroCash Napoje i Wody
+ZR-0224;5901100002244;1224;Woda mineralna Niegazowana ¯ywiec Zdrój 500ml;¯ywiec Zdrój;¯ywiec Zdrój;500ml;6;WODY.SOKI;szt;80,00;24;2,45;3,39;A;EuroCash Napoje i Wody
+ZR-0225;5901100002251;1225;Herbata czarna Ceylon Gold Dilmah 100 tor.;Dilmah;Dilmah;100 tor.;12;KAWA.HERB;szt;24,00;10;7,41;10,61;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0226;5901100002268;1226;Herbata czarna Ceylon Gold Saga 50 tor.;Saga;Ekaterra;50 tor.;12;KAWA.HERB;szt;22,00;10;9,14;11,52;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0227;5901100002275;1227;Herbata czarna Ceylon Gold Tetley 100 tor.;Tetley;Tata Consumer;100 tor.;12;KAWA.HERB;szt;69,00;20;8,90;11,78;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0228;5901100002282;1228;Herbata czarna Earl Grey Lipton 25 tor.;Lipton;Ekaterra;25 tor.;12;KAWA.HERB;szt;45,00;15;8,79;13,27;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0229;5901100002299;1229;Herbata czarna Earl Grey Tetley 25 tor.;Tetley;Tata Consumer;25 tor.;12;KAWA.HERB;szt;45,00;24;8,08;12,23;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0230;5901100002305;1230;Herbata czarna Klasyczna Dilmah 100 tor.;Dilmah;Dilmah;100 tor.;12;KAWA.HERB;szt;27,00;10;7,28;10,78;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0231;5901100002312;1231;Herbata czarna Klasyczna Lipton 100 tor.;Lipton;Ekaterra;100 tor.;12;KAWA.HERB;szt;19,00;10;9,38;12,94;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0232;5901100002329;1232;Herbata czarna Klasyczna Saga 100 tor.;Saga;Ekaterra;100 tor.;12;KAWA.HERB;szt;13,00;8;7,48;9,66;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0233;5901100002336;1233;Herbata czarna Yellow Label Dilmah 100 tor.;Dilmah;Dilmah;100 tor.;12;;szt;17,00;24;6,36;8,03;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0234;5901100002343;1234;Herbata czarna Yellow Label Lipton 50 tor.;Lipton;Ekaterra;50 tor.;12;KAWA.HERB;szt;39,00;20;9,25;13,58;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0235;5901100002350;1235;Herbata owocowa i zio³owa Dzika ró¿a Teekanne 20 tor.;Teekanne;Teekanne;20 tor.;12;KAWA.HERB;szt;37,00;15;5,49;7,31;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0236;5901100002367;1236;Herbata owocowa i zio³owa Malina Herbapol 20 tor.;Herbapol;Herbapol Lublin;20 tor.;12;KAWA.HERB;szt;73,00;24;4,06;5,32;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0237;5901100002374;1237;Herbata owocowa i zio³owa Malina Irving 20 tor.;Irving;Amber Spark;20 tor.;12;KAWA.HERB;szt;27,00;12;4,04;5,11;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0238;5901100002381;1238;Herbata owocowa i zio³owa Malina Teekanne 20 tor.;Teekanne;Teekanne;20 tor.;12;KAWA.HERB;szt;24,00;8;4,73;6,09;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0239;5901100002398;1239;Herbata owocowa i zio³owa Miêta Herbapol 20 tor.;Herbapol;Herbapol Lublin;20 tor.;12;KAWA.HERB;szt;11,00;8;5,66;7,77;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0240;5901100002404;1240;Herbata owocowa i zio³owa Rumianek Teekanne 20 tor.;Teekanne;Teekanne;20 tor.;12;KAWA.HERB;szt;28,00;10;5,74;8,24;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0241;5901100002411;1241;Herbata owocowa i zio³owa Zielona z cytryn¹ Teekanne 20 tor.;Teekanne;Teekanne;20 tor.;12;KAWA.HERB;szt;30,00;12;4,98;6,92;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0242;5901100002428;1242;Kawa mielona Family MK Cafe 500g;MK Cafe;Strauss Cafe;500g;10;KAWA.HERB;szt;26,00;12;13,41;18,81;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0243;5901100002435;1243;Kawa mielona Family Prima 500g;Prima;JDE Peets;500g;10;KAWA.HERB;szt;36,00;24;13,40;19,37;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0244;5901100002442;1244;Kawa mielona Family Woseba 500g;Woseba;Woseba;500g;10;KAWA.HERB;szt;32,00;10;15,61;20,92;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0245;5901100002459;1245;Kawa mielona Finezyjna MK Cafe 500g;MK Cafe;Strauss Cafe;500g;10;KAWA.HERB;szt;26,00;15;14,69;19,52;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0246;5901100002466;1246;Kawa mielona Finezyjna Prima 500g;Prima;JDE Peets;500g;10;KAWA.HERB;szt;35,00;10;17,85;23,96;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0247;5901100002473;1247;Kawa mielona Kronung MK Cafe 250g;MK Cafe;Strauss Cafe;250g;10;KAWA.HERB;szt;7,00;20;13,38;17,27;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0248;5901100002480;1248;Kawa mielona Kronung Prima 500g;Prima;JDE Peets;500g;10;KAWA.HERB;szt;29,00;10;14,24;19,86;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0249;5901100002497;1249;Kawa mielona Mocca Fix Jacobs 500g;Jacobs;JDE Peets;500g;10;KAWA.HERB;szt;82,00;24;17,70;24,85;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0250;5901100002503;1250;Kawa mielona Mocca Fix MK Cafe 250g;MK Cafe;Strauss Cafe;250g;10;;szt;76,00;24;14,30;20,88;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0251;5901100002510;1251;Kawa mielona Mocca Fix Prima 250g;Prima;JDE Peets;250g;10;KAWA.HERB;szt;25,00;10;16,42;24,30;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0252;5901100002527;1252;Kawa rozpuszczalna Classic Tchibo 100g;Tchibo;Tchibo;100g;6;KAWA.HERB;szt;36,00;20;17,63;23,81;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0253;5901100002534;1253;Kawa rozpuszczalna Gold Jacobs 100g;Jacobs;JDE Peets;100g;6;KAWA.HERB;szt;34,00;10;21,53;29,10;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0254;5901100002541;1254;Kawa ziarnista Barista Espresso Jacobs 1kg;Jacobs;JDE Peets;1kg;6;KAWA.HERB;szt;26,00;15;41,09;56,38;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0255;5901100002558;1255;Kawa ziarnista Barista Espresso Lavazza 1kg;Lavazza;Lavazza;1kg;6;KAWA.HERB;szt;45,00;24;41,01;60,23;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0256;5901100002565;1256;Kawa ziarnista Crema e Aroma Dallmayr 500g;Dallmayr;Dallmayr;500g;6;KAWA.HERB;szt;25,00;15;45,49;63,75;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0257;5901100002572;1257;Kawa ziarnista Crema e Aroma Jacobs 1kg;Jacobs;JDE Peets;1kg;6;KAWA.HERB;szt;28,00;8;40,96;57,25;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0258;5901100002589;1258;Kawa ziarnista Crema e Aroma Lavazza 500g;Lavazza;Lavazza;500g;6;KAWA.HERB;szt;26,00;20;36,10;52,78;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0259;5901100002596;1259;Kawa ziarnista Crema e Aroma Tchibo 500g;Tchibo;Tchibo;500g;6;KAWA.HERB;szt;56,00;24;39,49;59,02;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0260;5901100002602;1260;Kawa ziarnista Prodomo Tchibo 1kg;Tchibo;Tchibo;1kg;6;KAWA.HERB;szt;24,00;8;39,48;53,05;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0261;5901100002619;1261;Kawa ziarnista Prodomo Tchibo 500g;Tchibo;Tchibo;500g;6;KAWA.HERB;szt;70,00;24;39,81;49,38;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0262;5901100002626;1262;Baton i wafel Classic Mars 50g;Mars;Mars Polska;50g;24;;szt;56,00;15;2,33;3,46;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0263;5901100002633;1263;Baton i wafel Classic Prince Polo 50g;Prince Polo;Mondelez;50g;24;;szt;36,00;15;2,49;3,26;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0264;5901100002640;1264;Baton i wafel Classic Snickers 50g;Snickers;Mars Polska;50g;24;SLOD.PRZEK;szt;13,00;8;1,93;2,80;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0265;5901100002657;1265;Baton i wafel Kakaowy Grzeœki 50g;Grzeœki;Colian;50g;24;SLOD.PRZEK;szt;48,00;20;1,96;2,48;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0266;5901100002664;1266;Baton i wafel Kakaowy Prince Polo 50g;Prince Polo;Mondelez;50g;24;SLOD.PRZEK;szt;20,00;10;1,60;2,14;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0267;5901100002671;1267;Baton i wafel Kakaowy Twix 75g;Twix;Mars Polska;75g;24;SLOD.PRZEK;szt;6,00;10;2,19;2,86;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0268;5901100002688;1268;Baton i wafel Mleczny Grzeœki 36g;Grzeœki;Colian;36g;24;SLOD.PRZEK;szt;27,00;10;2,05;2,92;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0269;5901100002695;1269;Baton i wafel Mleczny Mars 50g;Mars;Mars Polska;50g;24;;szt;90,00;24;2,51;3,27;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0270;5901100002701;1270;Baton i wafel Mleczny Prince Polo 36g;Prince Polo;Mondelez;36g;24;SLOD.PRZEK;szt;31,00;10;1,65;2,23;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0271;5901100002718;1271;Baton i wafel Mleczny Prince Polo 50g;Prince Polo;Mondelez;50g;24;SLOD.PRZEK;szt;25,00;10;2,29;3,35;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0272;5901100002725;1272;Baton i wafel Mleczny Twix 75g;Twix;Mars Polska;75g;24;SLOD.PRZEK;szt;21,00;10;2,25;2,92;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0273;5901100002732;1273;Baton i wafel Orzechowy Kinder 36g;Kinder;Ferrero;36g;24;SLOD.PRZEK;szt;45,00;20;1,96;2,83;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0274;5901100002749;1274;Baton i wafel XXL Grzeœki 75g;Grzeœki;Colian;75g;24;SLOD.PRZEK;szt;43,00;15;1,91;2,81;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0275;5901100002756;1275;Baton i wafel XXL Kinder 75g;Kinder;Ferrero;75g;24;SLOD.PRZEK;szt;57,00;20;2,09;2,82;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0276;5901100002763;1276;Baton i wafel XXL Prince Polo 75g;Prince Polo;Mondelez;75g;24;SLOD.PRZEK;szt;28,00;8;2,38;3,23;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0277;5901100002770;1277;Chipsy i chrupki Fromage Cheetos 130g;Cheetos;PepsiCo;130g;12;SLOD.PRZEK;szt;25,00;8;4,75;7,03;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0278;5901100002787;1278;Chipsy i chrupki Fromage Crunchips 140g;Crunchips;Lorenz;140g;12;SLOD.PRZEK;szt;5,00;15;4,10;5,13;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0279;5901100002794;1279;Chipsy i chrupki Fromage Crunchips 165g;Crunchips;Lorenz;165g;12;SLOD.PRZEK;szt;36,00;24;4,31;5,93;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0280;5901100002800;1280;Chipsy i chrupki Fromage Lays 140g;Lays;PepsiCo;140g;12;SLOD.PRZEK;szt;43,00;12;4,35;5,75;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0281;5901100002817;1281;Chipsy i chrupki Fromage Pringles 165g;Pringles;Kellanova;165g;12;SLOD.PRZEK;szt;91,00;24;4,52;6,03;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0282;5901100002824;1282;Chipsy i chrupki Papryka Crunchips 130g;Crunchips;Lorenz;130g;12;SLOD.PRZEK;szt;57,00;24;4,39;6,53;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0283;5901100002831;1283;Chipsy i chrupki Solone Lays 140g;Lays;PepsiCo;140g;12;SLOD.PRZEK;szt;22,00;15;6,15;7,93;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0284;5901100002848;1284;Chipsy i chrupki Zielona cebulka Crunchips 130g;Crunchips;Lorenz;130g;12;SLOD.PRZEK;szt;47,00;20;5,12;6,61;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0285;5901100002855;1285;Chipsy i chrupki Zielona cebulka Lays 165g;Lays;PepsiCo;165g;12;SLOD.PRZEK;szt;45,00;12;6,47;8,81;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0286;5901100002862;1286;Ciastka i herbatniki Classic Delicje 147g;Delicje;Mondelez;147g;12;SLOD.PRZEK;szt;14,00;10;6,23;9,16;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0287;5901100002879;1287;Ciastka i herbatniki Classic Wedel 220g;Wedel;Lotte Wedel;220g;12;SLOD.PRZEK;szt;29,00;12;7,05;9,39;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0288;5901100002886;1288;Ciastka i herbatniki Hit Kakaowe Je¿yki 140g;Je¿yki;Colian;140g;12;SLOD.PRZEK;szt;11,00;20;5,40;7,79;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0289;5901100002893;1289;Ciastka i herbatniki Hit Kakaowe Je¿yki 220g;Je¿yki;Colian;220g;12;SLOD.PRZEK;szt;23,00;8;5,80;7,96;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0290;5901100002909;1290;Ciastka i herbatniki Malinowe Wedel 340g;Wedel;Lotte Wedel;340g;12;SLOD.PRZEK;szt;77,00;24;5,73;8,20;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0291;5901100002916;1291;Czekolada Karmelowa Wawel 220g;Wawel;Wawel SA;220g;16;;szt;47,00;15;4,40;6,45;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0292;5901100002923;1292;Czekolada Mleczna Milka 100g;Milka;Mondelez;100g;16;SLOD.PRZEK;szt;40,00;15;4,67;6,43;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0293;5901100002930;1293;Czekolada Mleczna Milka 90g;Milka;Mondelez;90g;16;SLOD.PRZEK;szt;17,00;24;2,99;4,02;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0294;5901100002947;1294;Czekolada Truskawkowa Wedel 90g;Wedel;Lotte Wedel;90g;16;SLOD.PRZEK;szt;28,00;15;3,40;4,36;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0295;5901100002954;1295;Paluszki i orzeszki Migda³y Felix 150g;Felix;Intersnack;150g;14;SLOD.PRZEK;szt;50,00;24;4,62;6,75;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0296;5901100002961;1296;Paluszki i orzeszki Migda³y Lajkonik 140g;Lajkonik;Lorenz;140g;14;SLOD.PRZEK;szt;29,00;8;4,72;6,66;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0297;5901100002978;1297;Paluszki i orzeszki Orzeszki solone Lorenz 150g;Lorenz;Lorenz;150g;14;SLOD.PRZEK;szt;13,00;8;4,10;5,76;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0298;5901100002985;1298;Paluszki i orzeszki Paluszki s³one Lajkonik 200g;Lajkonik;Lorenz;200g;14;SLOD.PRZEK;szt;32,00;20;5,97;7,55;A;Kawa i S³odycze Hurtownia AROMA
+ZR-0299;5901100002992;1299;D¿emy i miody D¿em truskawkowy Bartnik 280g;Bartnik;S¹decki Bartnik;280g;8;KONS;szt;59,00;20;6,63;8,39;B;Polskie Spichlerze Dystrybucja
+ZR-0300;5901100003005;1300;D¿emy i miody D¿em wiœniowy Bartnik 280g;Bartnik;S¹decki Bartnik;280g;8;KONS;szt;47,00;15;4,64;6,62;B;Polskie Spichlerze Dystrybucja
+ZR-0301;5901100003012;1301;D¿emy i miody D¿em wiœniowy £owicz 280g;£owicz;Maspex;280g;8;KONS;szt;28,00;15;4,69;6,98;B;Polskie Spichlerze Dystrybucja
+ZR-0302;5901100003029;1302;D¿emy i miody Miód wielokwiatowy Bartnik 400g;Bartnik;S¹decki Bartnik;400g;8;KONS;szt;13,00;8;6,70;9,25;B;Polskie Spichlerze Dystrybucja
+ZR-0303;5901100003036;1303;D¿emy i miody Powid³a œliwkowe £owicz 280g;£owicz;Maspex;280g;8;KONS;szt;33,00;12;6,02;8,13;B;Polskie Spichlerze Dystrybucja
+ZR-0304;5901100003043;1304;D¿emy i miody Powid³a œliwkowe £owicz 400g;£owicz;Maspex;400g;8;KONS;szt;87,00;24;6,37;9,68;B;Polskie Spichlerze Dystrybucja
+ZR-0305;5901100003050;1305;Ketchup i sosy BBQ Pudliszki 700g;Pudliszki;Kraft Heinz;700g;8;KONS;szt;28,00;15;4,97;7,00;B;Polskie Spichlerze Dystrybucja
+ZR-0306;5901100003067;1306;Ketchup i sosy Pikantny Heinz 480g;Heinz;Kraft Heinz;480g;8;KONS;szt;11,00;15;5,33;7,97;B;Polskie Spichlerze Dystrybucja
+ZR-0307;5901100003074;1307;Ketchup i sosy Pikantny Kotlin 700g;Kotlin;Maspex;700g;8;KONS;szt;73,00;20;4,91;6,87;B;Polskie Spichlerze Dystrybucja
+ZR-0308;5901100003081;1308;Ketchup i sosy Pikantny Pudliszki 700g;Pudliszki;Kraft Heinz;700g;8;KONS;szt;30,00;15;6,92;10,02;B;Polskie Spichlerze Dystrybucja
+ZR-0309;5901100003098;1309;Ketchup i sosy Tysi¹ca wysp Pudliszki 480g;Pudliszki;Kraft Heinz;480g;8;KONS;szt;86,00;24;5,81;7,91;B;Polskie Spichlerze Dystrybucja
+ZR-0310;5901100003104;1310;Ketchup i sosy Tysi¹ca wysp Roleski 700g;Roleski;Roleski;700g;8;KONS;szt;28,00;10;5,32;7,24;B;Polskie Spichlerze Dystrybucja
+ZR-0311;5901100003111;1311;Konserwy rybne i miêsne Gulasz angielski Lisner 300g;Lisner;Lisner;300g;12;KONS;szt;49,00;20;6,52;8,86;B;Polskie Spichlerze Dystrybucja
+ZR-0312;5901100003128;1312;Konserwy rybne i miêsne Makrela w pomidorach Graal 300g;Graal;Graal;300g;12;KONS;szt;34,00;20;5,12;7,75;B;Polskie Spichlerze Dystrybucja
+ZR-0313;5901100003135;1313;Konserwy rybne i miêsne Paprykarz szczeciñski Lisner 170g;Lisner;Lisner;170g;12;KONS;szt;46,00;20;6,88;8,77;B;Polskie Spichlerze Dystrybucja
+ZR-0314;5901100003142;1314;Majonez i musztarda Majonez klasyczny Kamis 400ml;Kamis;McCormick;400ml;8;KONS;szt;29,00;8;4,49;5,63;B;Polskie Spichlerze Dystrybucja
+ZR-0315;5901100003159;1315;Majonez i musztarda Majonez klasyczny Winiary 400ml;Winiary;Nestle;400ml;8;KONS;szt;59,00;24;3,86;5,07;B;Polskie Spichlerze Dystrybucja
+ZR-0316;5901100003166;1316;Majonez i musztarda Musztarda francuska Winiary 400ml;Winiary;Nestle;400ml;8;KONS;szt;34,00;15;5,43;7,77;B;Polskie Spichlerze Dystrybucja
+ZR-0317;5901100003173;1317;Majonez i musztarda Musztarda sarepska Kamis 185g;Kamis;McCormick;185g;8;KONS;szt;23,00;15;5,02;6,94;B;Polskie Spichlerze Dystrybucja
+ZR-0318;5901100003180;1318;Majonez i musztarda Musztarda sarepska Kielecki 400ml;Kielecki;WSP Spo³em;400ml;8;KONS;szt;80,00;24;6,13;8,63;B;Polskie Spichlerze Dystrybucja
+ZR-0319;5901100003197;1319;Majonez i musztarda Musztarda sarepska Roleski 310ml;Roleski;Roleski;310ml;8;KONS;szt;23,00;15;4,74;6,11;B;Polskie Spichlerze Dystrybucja
+ZR-0320;5901100003203;1320;Majonez i musztarda Musztarda sarepska Winiary 400ml;Winiary;Nestle;400ml;8;;szt;16,00;10;4,05;5,84;B;Polskie Spichlerze Dystrybucja
+ZR-0321;5901100003210;1321;Majonez i musztarda Musztarda sto³owa Kamis 185g;Kamis;McCormick;185g;8;KONS;szt;34,00;10;5,38;6,94;B;Polskie Spichlerze Dystrybucja
+ZR-0322;5901100003227;1322;Majonez i musztarda Musztarda sto³owa Kielecki 185g;Kielecki;WSP Spo³em;185g;8;KONS;szt;31,00;15;3,79;5,24;B;Polskie Spichlerze Dystrybucja
+ZR-0323;5901100003234;1323;Majonez i musztarda Musztarda sto³owa Kielecki 400ml;Kielecki;WSP Spo³em;400ml;8;KONS;szt;54,00;15;4,21;5,42;B;Polskie Spichlerze Dystrybucja
+ZR-0324;5901100003241;1324;Majonez i musztarda Musztarda sto³owa Roleski 310ml;Roleski;Roleski;310ml;8;;szt;43,00;12;5,73;8,29;B;Polskie Spichlerze Dystrybucja
+ZR-0325;5901100003258;1325;Majonez i musztarda Musztarda sto³owa Winiary 310ml;Winiary;Nestle;310ml;8;KONS;szt;8,00;20;5,60;8,23;B;Polskie Spichlerze Dystrybucja
+ZR-0326;5901100003265;1326;Przetwory warzywne Fasola czerwona Bonduelle 200g;Bonduelle;Bonduelle;200g;12;KONS;szt;51,00;15;4,42;6,28;B;Polskie Spichlerze Dystrybucja
+ZR-0327;5901100003272;1327;Przetwory warzywne Groszek konserwowy Krakus 200g;Krakus;Maspex;200g;12;KONS;szt;49,00;24;3,53;4,73;B;Polskie Spichlerze Dystrybucja
+ZR-0328;5901100003289;1328;Przetwory warzywne Groszek konserwowy Krakus 400g;Krakus;Maspex;400g;12;KONS;szt;83,00;24;4,01;5,54;B;Polskie Spichlerze Dystrybucja
+ZR-0329;5901100003296;1329;Przetwory warzywne Kukurydza z³ocista Bonduelle 400g;Bonduelle;Bonduelle;400g;12;KONS;szt;62,00;20;4,87;7,36;B;Polskie Spichlerze Dystrybucja
+ZR-0330;5901100003302;1330;Przetwory warzywne Kukurydza z³ocista Dawtona 200g;Dawtona;Dawtona;200g;12;KONS;szt;20,00;8;4,42;6,58;B;Polskie Spichlerze Dystrybucja
+ZR-0331;5901100003319;1331;Przetwory warzywne Kukurydza z³ocista Pudliszki 700g;Pudliszki;Kraft Heinz;700g;12;KONS;szt;36,00;15;4,35;5,57;B;Polskie Spichlerze Dystrybucja
+ZR-0332;5901100003326;1332;Przetwory warzywne Ogórki konserwowe Dawtona 700g;Dawtona;Dawtona;700g;12;KONS;szt;42,00;12;4,24;6,44;B;Polskie Spichlerze Dystrybucja
+ZR-0333;5901100003333;1333;Przetwory warzywne Passata pomidorowa Bonduelle 700g;Bonduelle;Bonduelle;700g;12;KONS;szt;34,00;15;4,23;5,59;B;Polskie Spichlerze Dystrybucja
+ZR-0334;5901100003340;1334;Przetwory warzywne Passata pomidorowa Dawtona 700g;Dawtona;Dawtona;700g;12;KONS;szt;39,00;12;4,25;5,85;B;Polskie Spichlerze Dystrybucja
+ZR-0335;5901100003357;1335;Przetwory warzywne Passata pomidorowa Pudliszki 400g;Pudliszki;Kraft Heinz;400g;12;KONS;szt;45,00;12;4,27;5,30;B;Polskie Spichlerze Dystrybucja
+ZR-0336;5901100003364;1336;Makaron Kolanka Lubella 500g;Lubella;Maspex;500g;12;SYPK;szt;22,00;8;4,45;5,95;C;Polskie Spichlerze Dystrybucja
+ZR-0337;5901100003371;1337;Makaron Nitki jajeczne Lubella 400g;Lubella;Maspex;400g;12;SYPK;szt;23,00;8;3,32;5,03;C;Polskie Spichlerze Dystrybucja
+ZR-0338;5901100003388;1338;Makaron Nitki jajeczne Lubella 500g;Lubella;Maspex;500g;12;SYPK;szt;8,00;20;4,60;6,97;C;Polskie Spichlerze Dystrybucja
+ZR-0339;5901100003395;1339;Makaron Penne Barilla 500g;Barilla;Barilla;500g;12;SYPK;szt;3,00;12;3,50;4,77;C;Polskie Spichlerze Dystrybucja
+ZR-0340;5901100003401;1340;Makaron Œwiderki Lubella 400g;Lubella;Maspex;400g;12;SYPK;szt;49,00;15;4,46;6,32;C;Polskie Spichlerze Dystrybucja
+ZR-0341;5901100003418;1341;M¹ka i cukier Cukier bia³y Diamant 1kg;Diamant;Pfeifer Langen;1kg;10;SYPK;szt;21,00;8;3,56;4,61;C;Polskie Spichlerze Dystrybucja
+ZR-0342;5901100003425;1342;M¹ka i cukier Cukier puder Polski Cukier 1kg;Polski Cukier;KSC;1kg;10;SYPK;szt;19,00;12;3,21;4,13;C;Polskie Spichlerze Dystrybucja
+ZR-0343;5901100003432;1343;M¹ka i cukier Cukier trzcinowy Szymanowska 500g;Szymanowska;Polskie M³yny;500g;10;SYPK;szt;21,00;8;2,83;4,02;C;Polskie Spichlerze Dystrybucja
+ZR-0344;5901100003449;1344;M¹ka i cukier M¹ka pszenna typ 450 Diamant 500g;Diamant;Pfeifer Langen;500g;10;SYPK;szt;30,00;12;3,16;4,49;C;Polskie Spichlerze Dystrybucja
+ZR-0345;5901100003456;1345;M¹ka i cukier M¹ka pszenna typ 450 Lubella 1kg;Lubella;Maspex;1kg;10;SYPK;szt;47,00;15;2,51;3,62;C;Polskie Spichlerze Dystrybucja
+ZR-0346;5901100003463;1346;M¹ka i cukier M¹ka pszenna typ 450 Lubella 500g;Lubella;Maspex;500g;10;SYPK;szt;5,00;15;2,82;3,77;C;Polskie Spichlerze Dystrybucja
+ZR-0347;5901100003470;1347;M¹ka i cukier M¹ka tortowa Lubella 1kg;Lubella;Maspex;1kg;10;SYPK;szt;25,00;15;3,87;5,26;C;Polskie Spichlerze Dystrybucja
+ZR-0348;5901100003487;1348;M¹ka i cukier M¹ka ¿ytnia Lubella 500g;Lubella;Maspex;500g;10;SYPK;szt;21,00;10;3,28;4,15;C;Polskie Spichlerze Dystrybucja
+ZR-0349;5901100003494;1349;Przyprawy i oleje Majeranek Kamis 20g;Kamis;McCormick;20g;12;;szt;46,00;20;5,62;7,67;C;Polskie Spichlerze Dystrybucja
+ZR-0350;5901100003500;1350;Przyprawy i oleje Majeranek Kujawski 20g;Kujawski;Bunge;20g;12;SYPK;szt;32,00;15;5,64;7,59;C;Polskie Spichlerze Dystrybucja
+ZR-0351;5901100003517;1351;Przyprawy i oleje Olej rzepakowy Kamis 1L;Kamis;McCormick;1L;12;SYPK;szt;25,00;8;4,34;6,10;C;Polskie Spichlerze Dystrybucja
+ZR-0352;5901100003524;1352;Przyprawy i oleje Olej rzepakowy Kujawski 500ml;Kujawski;Bunge;500ml;12;SYPK;szt;27,00;8;4,86;7,35;C;Polskie Spichlerze Dystrybucja
+ZR-0353;5901100003531;1353;Przyprawy i oleje Oliwa extra virgin Kujawski 20g;Kujawski;Bunge;20g;12;SYPK;szt;63,00;20;4,72;6,92;C;Polskie Spichlerze Dystrybucja
+ZR-0354;5901100003548;1354;Przyprawy i oleje Oregano Prymat 500ml;Prymat;Prymat;500ml;12;SYPK;szt;10,00;15;4,92;6,82;C;Polskie Spichlerze Dystrybucja
+ZR-0355;5901100003555;1355;Przyprawy i oleje Papryka s³odka Kamis 1L;Kamis;McCormick;1L;12;SYPK;szt;19,00;12;4,35;6,32;C;Polskie Spichlerze Dystrybucja
+ZR-0356;5901100003562;1356;Przyprawy i oleje Papryka s³odka Kamis 500ml;Kamis;McCormick;500ml;12;SYPK;szt;26,00;10;4,23;5,69;C;Polskie Spichlerze Dystrybucja
+ZR-0357;5901100003579;1357;Przyprawy i oleje Papryka s³odka Kujawski 20g;Kujawski;Bunge;20g;12;SYPK;szt;28,00;12;3,66;4,89;C;Polskie Spichlerze Dystrybucja
+ZR-0358;5901100003586;1358;Przyprawy i oleje Papryka s³odka Kujawski 500ml;Kujawski;Bunge;500ml;12;SYPK;szt;29,00;10;3,57;4,67;C;Polskie Spichlerze Dystrybucja
+ZR-0359;5901100003593;1359;Przyprawy i oleje Papryka s³odka Prymat 1L;Prymat;Prymat;1L;12;SYPK;szt;60,00;20;3,50;4,52;C;Polskie Spichlerze Dystrybucja
+ZR-0360;5901100003609;1360;Przyprawy i oleje Pieprz czarny Kujawski 1L;Kujawski;Bunge;1L;12;SYPK;szt;52,00;24;5,10;6,36;C;Polskie Spichlerze Dystrybucja
+ZR-0361;5901100003616;1361;Przyprawy i oleje Pieprz czarny Prymat 1L;Prymat;Prymat;1L;12;SYPK;szt;24,00;15;4,58;5,87;C;Polskie Spichlerze Dystrybucja
+ZR-0362;5901100003623;1362;Przyprawy i oleje Pieprz czarny Prymat 20g;Prymat;Prymat;20g;12;SYPK;szt;88,00;24;5,15;7,24;C;Polskie Spichlerze Dystrybucja
+ZR-0363;5901100003630;1363;P³atki œniadaniowe Granola owocowa Nestle 350g;Nestle;Nestle;350g;10;SYPK;szt;64,00;20;5,06;7,67;C;Polskie Spichlerze Dystrybucja
+ZR-0364;5901100003647;1364;P³atki œniadaniowe P³atki owsiane górskie Sante 350g;Sante;Sante;350g;10;SYPK;szt;40,00;12;4,36;5,80;C;Polskie Spichlerze Dystrybucja
+ZR-0365;5901100003654;1365;P³atki œniadaniowe P³atki owsiane górskie Sante 500g;Sante;Sante;500g;10;SYPK;szt;73,00;24;5,68;7,52;C;Polskie Spichlerze Dystrybucja
+ZR-0366;5901100003661;1366;Ry¿ i kasza Kasza gryczana Sonko 1kg;Sonko;Sonko;1kg;10;SYPK;szt;64,00;20;4,35;5,69;C;Polskie Spichlerze Dystrybucja
+ZR-0367;5901100003678;1367;Ry¿ i kasza Kasza jaglana Melvit 1kg;Melvit;Melvit;1kg;10;SYPK;szt;33,00;15;4,84;7,26;C;Polskie Spichlerze Dystrybucja
+ZR-0368;5901100003685;1368;Ry¿ i kasza Kasza jaglana Melvit 400g;Melvit;Melvit;400g;10;SYPK;szt;28,00;12;4,49;6,36;C;Polskie Spichlerze Dystrybucja
+ZR-0369;5901100003692;1369;Ry¿ i kasza Kasza pêczak Sonko 1kg;Sonko;Sonko;1kg;10;SYPK;szt;8,00;15;4,99;6,22;C;Polskie Spichlerze Dystrybucja
+ZR-0370;5901100003708;1370;Ry¿ i kasza Kuskus Melvit 400g;Melvit;Melvit;400g;10;SYPK;szt;78,00;24;4,26;5,69;C;Polskie Spichlerze Dystrybucja
+ZR-0371;5901100003715;1371;Ry¿ i kasza Kuskus Sonko 1kg;Sonko;Sonko;1kg;10;SYPK;szt;31,00;24;4,17;5,71;C;Polskie Spichlerze Dystrybucja
+ZR-0372;5901100003722;1372;Ry¿ i kasza Ry¿ bia³y Melvit 400g;Melvit;Melvit;400g;10;SYPK;szt;60,00;20;5,16;7,08;C;Polskie Spichlerze Dystrybucja
+ZR-0373;5901100003739;1373;Frytki i dania Frytki karbowane Virtu 750g;Virtu;Virtu;750g;8;MROZ;szt;20,00;10;7,47;10,42;C;FrigoLine Mro¿onki i Lody
+ZR-0374;5901100003746;1374;Frytki i dania Frytki proste Iglotex 300g;Iglotex;Iglotex;300g;8;MROZ;szt;37,00;15;8,79;12,66;C;FrigoLine Mro¿onki i Lody
+ZR-0375;5901100003753;1375;Frytki i dania Paluszki rybne Frosta 300g;Frosta;Frosta;300g;8;MROZ;szt;13,00;24;8,36;11,57;C;FrigoLine Mro¿onki i Lody
+ZR-0376;5901100003760;1376;Frytki i dania Paluszki rybne Frosta 450g;Frosta;Frosta;450g;8;MROZ;szt;17,00;10;7,29;10,85;C;FrigoLine Mro¿onki i Lody
+ZR-0377;5901100003777;1377;Frytki i dania Pierogi ruskie Frosta 300g;Frosta;Frosta;300g;8;MROZ;szt;14,00;10;8,10;11,54;C;FrigoLine Mro¿onki i Lody
+ZR-0378;5901100003784;1378;Frytki i dania Pierogi ruskie Frosta 450g;Frosta;Frosta;450g;8;;szt;19,00;8;8,06;11,88;C;FrigoLine Mro¿onki i Lody
+ZR-0379;5901100003791;1379;Frytki i dania Pierogi ruskie Iglotex 300g;Iglotex;Iglotex;300g;8;MROZ;szt;43,00;20;8,36;11,46;C;FrigoLine Mro¿onki i Lody
+ZR-0380;5901100003807;1380;Frytki i dania Pierogi ruskie Iglotex 450g;Iglotex;Iglotex;450g;8;MROZ;szt;40,00;12;7,84;10,67;C;FrigoLine Mro¿onki i Lody
+ZR-0381;5901100003814;1381;Frytki i dania Pierogi ruskie Iglotex 750g;Iglotex;Iglotex;750g;8;MROZ;szt;24,00;10;7,31;9,85;C;FrigoLine Mro¿onki i Lody
+ZR-0382;5901100003821;1382;Frytki i dania Pierogi z miêsem Aviko 300g;Aviko;Aviko;300g;8;MROZ;szt;15,00;10;9,56;13,71;C;FrigoLine Mro¿onki i Lody
+ZR-0383;5901100003838;1383;Frytki i dania Pierogi z miêsem Virtu 450g;Virtu;Virtu;450g;8;MROZ;szt;46,00;24;7,54;10,62;C;FrigoLine Mro¿onki i Lody
+ZR-0384;5901100003845;1384;Frytki i dania Pierogi z miêsem Virtu 750g;Virtu;Virtu;750g;8;MROZ;szt;34,00;10;6,25;8,83;C;FrigoLine Mro¿onki i Lody
+ZR-0385;5901100003852;1385;Frytki i dania Pizza Quattro Formaggi Aviko 750g;Aviko;Aviko;750g;8;MROZ;szt;52,00;15;7,85;10,75;C;FrigoLine Mro¿onki i Lody
+ZR-0386;5901100003869;1386;Frytki i dania Pizza Quattro Formaggi Frosta 300g;Frosta;Frosta;300g;8;MROZ;szt;20,00;8;7,85;11,47;C;FrigoLine Mro¿onki i Lody
+ZR-0387;5901100003876;1387;Frytki i dania Pizza Quattro Formaggi Iglotex 300g;Iglotex;Iglotex;300g;8;MROZ;szt;51,00;24;8,21;10,95;C;FrigoLine Mro¿onki i Lody
+ZR-0388;5901100003883;1388;Frytki i dania Pizza Quattro Formaggi Virtu 450g;Virtu;Virtu;450g;8;MROZ;szt;74,00;20;9,19;13,64;C;FrigoLine Mro¿onki i Lody
+ZR-0389;5901100003890;1389;Lody Classic patyk Koral 110ml;Koral;PPL Koral;110ml;6;MROZ;szt;23,00;10;8,52;11,52;C;FrigoLine Mro¿onki i Lody
+ZR-0390;5901100003906;1390;Lody Classic patyk Koral 900ml;Koral;PPL Koral;900ml;6;MROZ;szt;12,00;8;10,34;14,23;C;FrigoLine Mro¿onki i Lody
+ZR-0391;5901100003913;1391;Lody Czekoladowe Grycan 900ml;Grycan;Grycan;900ml;6;MROZ;szt;47,00;15;9,29;13,56;C;FrigoLine Mro¿onki i Lody
+ZR-0392;5901100003920;1392;Lody Czekoladowe Koral 110ml;Koral;PPL Koral;110ml;6;MROZ;szt;37,00;15;7,78;10,99;C;FrigoLine Mro¿onki i Lody
+ZR-0393;5901100003937;1393;Lody S³ony karmel Algida 500ml;Algida;Unilever;500ml;6;MROZ;szt;28,00;10;10,65;15,19;C;FrigoLine Mro¿onki i Lody
+ZR-0394;5901100003944;1394;Lody S³ony karmel Koral 500ml;Koral;PPL Koral;500ml;6;MROZ;szt;20,00;8;7,71;10,01;C;FrigoLine Mro¿onki i Lody
+ZR-0395;5901100003951;1395;Lody S³ony karmel Magnum 110ml;Magnum;Unilever;110ml;6;MROZ;szt;18,00;10;11,15;15,00;C;FrigoLine Mro¿onki i Lody
+ZR-0396;5901100003968;1396;Lody Truskawkowe Algida 900ml;Algida;Unilever;900ml;6;MROZ;szt;55,00;15;8,85;12,82;C;FrigoLine Mro¿onki i Lody
+ZR-0397;5901100003975;1397;Lody Truskawkowe Grycan 500ml;Grycan;Grycan;500ml;6;MROZ;szt;0,00;15;8,90;13,38;C;FrigoLine Mro¿onki i Lody
+ZR-0398;5901100003982;1398;Lody Œmietankowe Algida 110ml;Algida;Unilever;110ml;6;MROZ;szt;22,00;15;11,39;14,77;C;FrigoLine Mro¿onki i Lody
+ZR-0399;5901100003999;1399;Lody Œmietankowe Algida 900ml;Algida;Unilever;900ml;6;MROZ;szt;14,00;8;9,00;13,41;C;FrigoLine Mro¿onki i Lody
+ZR-0400;5901100004002;1400;Lody Œmietankowe Grycan 110ml;Grycan;Grycan;110ml;6;MROZ;szt;16,00;12;10,36;14,99;C;FrigoLine Mro¿onki i Lody
+ZR-0401;5901100004019;1401;Lody Œmietankowe Koral 500ml;Koral;PPL Koral;500ml;6;;szt;79,00;24;9,03;12,97;C;FrigoLine Mro¿onki i Lody
+ZR-0402;5901100004026;1402;Warzywa mro¿one Broku³y ró¿yczki Hortex 450g;Hortex;Hortex;450g;10;MROZ;szt;36,00;12;4,87;6,07;C;FrigoLine Mro¿onki i Lody
+ZR-0403;5901100004033;1403;Warzywa mro¿one Broku³y ró¿yczki Hortex 750g;Hortex;Hortex;750g;10;MROZ;szt;57,00;20;6,22;8,05;C;FrigoLine Mro¿onki i Lody
+ZR-0404;5901100004040;1404;Warzywa mro¿one Szpinak rozdrobniony Frosta 750g;Frosta;Frosta;750g;10;MROZ;szt;33,00;24;6,27;8,26;C;FrigoLine Mro¿onki i Lody
+ZR-0405;5901100004057;1405;Warzywa mro¿one Szpinak rozdrobniony Hortex 450g;Hortex;Hortex;450g;10;MROZ;szt;90,00;24;5,25;6,77;C;FrigoLine Mro¿onki i Lody
+ZR-0406;5901100004064;1406;Warzywa mro¿one Szpinak rozdrobniony Hortex 750g;Hortex;Hortex;750g;10;MROZ;szt;24,00;10;4,61;6,19;C;FrigoLine Mro¿onki i Lody
+ZR-0407;5901100004071;1407;Warzywa mro¿one Warzywa na patelniê Frosta 750g;Frosta;Frosta;750g;10;;szt;26,00;15;6,66;9,32;C;FrigoLine Mro¿onki i Lody
+ZR-0408;5901100004088;1408;Warzywa mro¿one Warzywa na patelniê Hortex 750g;Hortex;Hortex;750g;10;MROZ;szt;70,00;24;5,35;6,76;C;FrigoLine Mro¿onki i Lody
+ZR-0409;5901100004095;1409;Warzywa mro¿one Zupa jarzynowa Hortex 750g;Hortex;Hortex;750g;10;MROZ;szt;51,00;15;4,60;6,96;C;FrigoLine Mro¿onki i Lody
+ZR-0410;5901100004101;1410;Akcesoria kuchenne Folia aluminiowa Jan Niezbêdny 2 rol.;Jan Niezbêdny;Sarantis;2 rol.;12;CHEM.GOSP;szt;19,00;8;5,78;8,64;A;Chemia Domowa i Drogeria NOVA
+ZR-0411;5901100004118;1411;Akcesoria kuchenne Folia aluminiowa Paclan 30m;Paclan;CeDo;30m;12;CHEM.GOSP;szt;14,00;8;5,95;8,23;A;Chemia Domowa i Drogeria NOVA
+ZR-0412;5901100004125;1412;Akcesoria kuchenne Folia aluminiowa Regina 30m;Regina;Sofidel;30m;12;CHEM.GOSP;szt;31,00;20;6,91;10,39;A;Chemia Domowa i Drogeria NOVA
+ZR-0413;5901100004132;1413;Akcesoria kuchenne Papier do pieczenia Jan Niezbêdny 2 rol.;Jan Niezbêdny;Sarantis;2 rol.;12;CHEM.GOSP;szt;38,00;12;4,80;6,44;A;Chemia Domowa i Drogeria NOVA
+ZR-0414;5901100004149;1414;Akcesoria kuchenne Rêcznik papierowy Paclan 20 szt.;Paclan;CeDo;20 szt.;12;CHEM.GOSP;szt;14,00;8;5,28;6,94;A;Chemia Domowa i Drogeria NOVA
+ZR-0415;5901100004156;1415;Akcesoria kuchenne Rêcznik papierowy Regina 30m;Regina;Sofidel;30m;12;CHEM.GOSP;szt;18,00;10;4,95;6,39;A;Chemia Domowa i Drogeria NOVA
+ZR-0416;5901100004163;1416;Akcesoria kuchenne Worki na œmieci 60L Regina 2 rol.;Regina;Sofidel;2 rol.;12;CHEM.GOSP;szt;29,00;8;6,16;8,28;A;Chemia Domowa i Drogeria NOVA
+ZR-0417;5901100004170;1417;Akcesoria kuchenne Zmywaki kuchenne Jan Niezbêdny 30m;Jan Niezbêdny;Sarantis;30m;12;CHEM.GOSP;szt;75,00;20;5,15;7,65;A;Chemia Domowa i Drogeria NOVA
+ZR-0418;5901100004187;1418;Akcesoria kuchenne Zmywaki kuchenne Paclan 20 szt.;Paclan;CeDo;20 szt.;12;CHEM.GOSP;szt;38,00;10;6,69;9,50;A;Chemia Domowa i Drogeria NOVA
+ZR-0419;5901100004194;1419;Pranie Kapsu³ki 3w1 Lenor 30 szt.;Lenor;P&G;30 szt.;6;CHEM.GOSP;szt;66,00;20;24,85;31,49;A;Chemia Domowa i Drogeria NOVA
+ZR-0420;5901100004200;1420;Pranie Odplamiacz Ariel 1,2L;Ariel;P&G;1,2L;6;CHEM.GOSP;szt;27,00;15;15,88;20,30;A;Chemia Domowa i Drogeria NOVA
+ZR-0421;5901100004217;1421;Pranie Odplamiacz Lenor 22 szt.;Lenor;P&G;22 szt.;6;CHEM.GOSP;szt;51,00;24;18,70;23,43;A;Chemia Domowa i Drogeria NOVA
+ZR-0422;5901100004224;1422;Pranie Odplamiacz Lenor 30 szt.;Lenor;P&G;30 szt.;6;;szt;47,00;15;19,53;27,54;A;Chemia Domowa i Drogeria NOVA
+ZR-0423;5901100004231;1423;Pranie Odplamiacz Vizir 30 szt.;Vizir;P&G;30 szt.;6;CHEM.GOSP;szt;26,00;10;22,07;28,59;A;Chemia Domowa i Drogeria NOVA
+ZR-0424;5901100004248;1424;Pranie Proszek Universal Persil 1,8L;Persil;Henkel;1,8L;6;CHEM.GOSP;szt;50,00;24;16,89;24,55;A;Chemia Domowa i Drogeria NOVA
+ZR-0425;5901100004255;1425;Pranie Proszek Universal Silan 1,2L;Silan;Henkel;1,2L;6;CHEM.GOSP;szt;43,00;12;24,91;31,09;A;Chemia Domowa i Drogeria NOVA
+ZR-0426;5901100004262;1426;Pranie Proszek Universal Silan 1,8L;Silan;Henkel;1,8L;6;CHEM.GOSP;szt;36,00;12;22,68;29,52;A;Chemia Domowa i Drogeria NOVA
+ZR-0427;5901100004279;1427;Pranie Proszek Universal Silan 22 szt.;Silan;Henkel;22 szt.;6;CHEM.GOSP;szt;39,00;24;24,50;34,98;A;Chemia Domowa i Drogeria NOVA
+ZR-0428;5901100004286;1428;Pranie ¯el do koloru Ariel 1,8L;Ariel;P&G;1,8L;6;CHEM.GOSP;szt;91,00;24;20,46;30,56;A;Chemia Domowa i Drogeria NOVA
+ZR-0429;5901100004293;1429;Pranie ¯el do koloru Lenor 30 szt.;Lenor;P&G;30 szt.;6;CHEM.GOSP;szt;3,00;8;16,24;23,03;A;Chemia Domowa i Drogeria NOVA
+ZR-0430;5901100004309;1430;Pranie ¯el do koloru Persil 1,2L;Persil;Henkel;1,2L;6;CHEM.GOSP;szt;15,00;8;20,48;30,78;A;Chemia Domowa i Drogeria NOVA
+ZR-0431;5901100004316;1431;Pranie ¯el do koloru Vizir 22 szt.;Vizir;P&G;22 szt.;6;CHEM.GOSP;szt;52,00;24;19,45;25,51;A;Chemia Domowa i Drogeria NOVA
+ZR-0432;5901100004323;1432;Pranie ¯el do koloru Vizir 30 szt.;Vizir;P&G;30 szt.;6;CHEM.GOSP;szt;36,00;12;22,12;31,36;A;Chemia Domowa i Drogeria NOVA
+ZR-0433;5901100004330;1433;Sprz¹tanie Kostka do WC Power Cif 1L;Cif;Unilever;1L;10;CHEM.GOSP;szt;14,00;8;6,80;8,89;A;Chemia Domowa i Drogeria NOVA
+ZR-0434;5901100004347;1434;Sprz¹tanie Kostka do WC Power Domestos 1L;Domestos;Unilever;1L;10;CHEM.GOSP;szt;26,00;8;10,53;14,17;A;Chemia Domowa i Drogeria NOVA
+ZR-0435;5901100004354;1435;Sprz¹tanie Mleczko czyszcz¹ce Ajax 500ml;Ajax;Colgate;500ml;10;CHEM.GOSP;szt;39,00;24;10,66;15,87;A;Chemia Domowa i Drogeria NOVA
+ZR-0436;5901100004361;1436;Sprz¹tanie P³yn do pod³óg Ajax 1L;Ajax;Colgate;1L;10;;szt;17,00;10;10,17;14,10;A;Chemia Domowa i Drogeria NOVA
+ZR-0437;5901100004378;1437;Sprz¹tanie P³yn do pod³óg Ajax 750ml;Ajax;Colgate;750ml;10;CHEM.GOSP;szt;30,00;10;6,66;9,10;A;Chemia Domowa i Drogeria NOVA
+ZR-0438;5901100004385;1438;Sprz¹tanie P³yn do szyb Domestos 500ml;Domestos;Unilever;500ml;10;CHEM.GOSP;szt;7,00;15;7,12;10,81;A;Chemia Domowa i Drogeria NOVA
+ZR-0439;5901100004392;1439;Sprz¹tanie P³yn do szyb Sidolux 1L;Sidolux;Lakma;1L;10;CHEM.GOSP;szt;43,00;24;7,86;9,82;A;Chemia Domowa i Drogeria NOVA
+ZR-0440;5901100004408;1440;Sprz¹tanie P³yn do szyb Sidolux 500ml;Sidolux;Lakma;500ml;10;CHEM.GOSP;szt;43,00;24;8,29;11,11;A;Chemia Domowa i Drogeria NOVA
+ZR-0441;5901100004415;1441;Sprz¹tanie P³yn do szyb Sidolux 750ml;Sidolux;Lakma;750ml;10;CHEM.GOSP;szt;35,00;15;7,27;9,10;A;Chemia Domowa i Drogeria NOVA
+ZR-0442;5901100004422;1442;Zmywanie P³yn do naczyñ Cytryna Fairy 900ml;Fairy;P&G;900ml;10;CHEM.GOSP;szt;60,00;24;8,66;11,56;A;Chemia Domowa i Drogeria NOVA
+ZR-0443;5901100004439;1443;Zmywanie P³yn do naczyñ Miêta Finish 900ml;Finish;Reckitt;900ml;10;CHEM.GOSP;szt;26,00;8;10,49;14,98;A;Chemia Domowa i Drogeria NOVA
+ZR-0444;5901100004446;1444;Zmywanie P³yn do naczyñ Miêta Ludwik 900ml;Ludwik;Grupa Inco;900ml;10;CHEM.GOSP;szt;40,00;20;8,46;11,57;A;Chemia Domowa i Drogeria NOVA
+ZR-0445;5901100004453;1445;Zmywanie Tabletki do zmywarki All-in-1 Finish 40 szt.;Finish;Reckitt;40 szt.;10;CHEM.GOSP;szt;30,00;15;8,82;13,38;A;Chemia Domowa i Drogeria NOVA
+ZR-0446;5901100004460;1446;Zmywanie Tabletki do zmywarki All-in-1 Finish 450ml;Finish;Reckitt;450ml;10;CHEM.GOSP;szt;12,00;8;8,24;10,24;A;Chemia Domowa i Drogeria NOVA
+ZR-0447;5901100004477;1447;Artyku³y papierowe Chusteczki higieniczne Foxy 100 szt.;Foxy;ICT;100 szt.;10;KOSM.HIG;szt;89,00;24;9,28;12,69;A;Chemia Domowa i Drogeria NOVA
+ZR-0448;5901100004484;1448;Artyku³y papierowe Chusteczki nawil¿ane Foxy 10 op.;Foxy;ICT;10 op.;10;KOSM.HIG;szt;16,00;10;7,32;10,77;A;Chemia Domowa i Drogeria NOVA
+ZR-0449;5901100004491;1449;Artyku³y papierowe Chusteczki nawil¿ane Foxy 100 szt.;Foxy;ICT;100 szt.;10;KOSM.HIG;szt;28,00;15;7,73;11,07;A;Chemia Domowa i Drogeria NOVA
+ZR-0450;5901100004507;1450;Artyku³y papierowe Papier toaletowy 3-warstwowy Foxy 8 rol.;Foxy;ICT;8 rol.;10;KOSM.HIG;szt;21,00;15;10,16;13,41;A;Chemia Domowa i Drogeria NOVA
+ZR-0451;5901100004514;1451;Artyku³y papierowe Papier toaletowy 3-warstwowy Velvet 10 op.;Velvet;Velvet Care;10 op.;10;KOSM.HIG;szt;20,00;8;10,17;13,20;A;Chemia Domowa i Drogeria NOVA
+ZR-0452;5901100004521;1452;Artyku³y papierowe Papier toaletowy 3-warstwowy Velvet 8 rol.;Velvet;Velvet Care;8 rol.;10;KOSM.HIG;szt;51,00;15;10,09;12,77;A;Chemia Domowa i Drogeria NOVA
+ZR-0453;5901100004538;1453;Mycie i pielêgnacja Antyperspirant roll-on Dove 150ml;Dove;Unilever;150ml;8;KOSM.HIG;szt;20,00;12;9,25;13,53;A;Chemia Domowa i Drogeria NOVA
+ZR-0454;5901100004545;1454;Mycie i pielêgnacja Antyperspirant roll-on Nivea 500ml;Nivea;Beiersdorf;500ml;8;KOSM.HIG;szt;38,00;10;11,18;14,22;A;Chemia Domowa i Drogeria NOVA
+ZR-0455;5901100004552;1455;Mycie i pielêgnacja Antyperspirant roll-on Palmolive 150ml;Palmolive;Colgate;150ml;8;KOSM.HIG;szt;6,00;8;8,28;11,68;A;Chemia Domowa i Drogeria NOVA
+ZR-0456;5901100004569;1456;Mycie i pielêgnacja Antyperspirant roll-on Ziaja 250ml;Ziaja;Ziaja;250ml;8;KOSM.HIG;szt;6,00;12;10,31;12,88;A;Chemia Domowa i Drogeria NOVA
+ZR-0457;5901100004576;1457;Mycie i pielêgnacja Dezodorant spray Dove 500ml;Dove;Unilever;500ml;8;KOSM.HIG;szt;46,00;15;8,96;12,35;A;Chemia Domowa i Drogeria NOVA
+ZR-0458;5901100004583;1458;Mycie i pielêgnacja Dezodorant spray Palmolive 150ml;Palmolive;Colgate;150ml;8;KOSM.HIG;szt;29,00;12;10,74;15,28;A;Chemia Domowa i Drogeria NOVA
+ZR-0459;5901100004590;1459;Mycie i pielêgnacja Dezodorant spray Ziaja 500ml;Ziaja;Ziaja;500ml;8;KOSM.HIG;szt;15,00;8;8,63;12,01;A;Chemia Domowa i Drogeria NOVA
+ZR-0460;5901100004606;1460;Mycie i pielêgnacja Krem nawil¿aj¹cy Dove 250ml;Dove;Unilever;250ml;8;KOSM.HIG;szt;21,00;10;11,91;17,36;A;Chemia Domowa i Drogeria NOVA
+ZR-0461;5901100004613;1461;Mycie i pielêgnacja Krem nawil¿aj¹cy Fa 250ml;Fa;Henkel;250ml;8;KOSM.HIG;szt;33,00;24;10,58;13,54;A;Chemia Domowa i Drogeria NOVA
+ZR-0462;5901100004620;1462;Mycie i pielêgnacja Myd³o w p³ynie Dove 250ml;Dove;Unilever;250ml;8;KOSM.HIG;szt;16,00;8;10,24;13,52;A;Chemia Domowa i Drogeria NOVA
+ZR-0463;5901100004637;1463;Mycie i pielêgnacja Myd³o w p³ynie Nivea 500ml;Nivea;Beiersdorf;500ml;8;KOSM.HIG;szt;21,00;8;11,86;17,89;A;Chemia Domowa i Drogeria NOVA
+ZR-0464;5901100004644;1464;Mycie i pielêgnacja Myd³o w p³ynie Palmolive 250ml;Palmolive;Colgate;250ml;8;KOSM.HIG;szt;22,00;8;9,67;14,09;A;Chemia Domowa i Drogeria NOVA
+ZR-0465;5901100004651;1465;Mycie i pielêgnacja Myd³o w p³ynie Ziaja 150ml;Ziaja;Ziaja;150ml;8;;szt;54,00;15;9,67;13,91;A;Chemia Domowa i Drogeria NOVA
+ZR-0466;5901100004668;1466;Mycie i pielêgnacja ¯el pod prysznic Nivea 500ml;Nivea;Beiersdorf;500ml;8;KOSM.HIG;szt;2,00;8;9,08;11,31;A;Chemia Domowa i Drogeria NOVA
+ZR-0467;5901100004675;1467;Mycie i pielêgnacja ¯el pod prysznic Palmolive 150ml;Palmolive;Colgate;150ml;8;KOSM.HIG;szt;30,00;8;8,78;13,21;A;Chemia Domowa i Drogeria NOVA
+ZR-0468;5901100004682;1468;Mycie i pielêgnacja ¯el pod prysznic Palmolive 500ml;Palmolive;Colgate;500ml;8;KOSM.HIG;szt;5,00;10;10,84;15,64;A;Chemia Domowa i Drogeria NOVA
+ZR-0469;5901100004699;1469;Mycie i pielêgnacja ¯el pod prysznic Ziaja 150ml;Ziaja;Ziaja;150ml;8;KOSM.HIG;szt;64,00;20;7,58;10,76;A;Chemia Domowa i Drogeria NOVA
+ZR-0470;5901100004705;1470;W³osy i jama ustna Pasta do zêbów Colgate 75ml;Colgate;Colgate;75ml;12;KOSM.HIG;szt;15,00;8;10,89;15,27;A;Chemia Domowa i Drogeria NOVA
+ZR-0471;5901100004712;1471;W³osy i jama ustna Pasta do zêbów Pantene 250ml;Pantene;P&G;250ml;12;KOSM.HIG;szt;42,00;24;11,11;14,62;A;Chemia Domowa i Drogeria NOVA
+ZR-0472;5901100004729;1472;W³osy i jama ustna P³yn do p³ukania ust Colgate 75ml;Colgate;Colgate;75ml;12;KOSM.HIG;szt;47,00;20;9,77;13,08;A;Chemia Domowa i Drogeria NOVA
+ZR-0473;5901100004736;1473;W³osy i jama ustna P³yn do p³ukania ust Sensodyne 250ml;Sensodyne;Haleon;250ml;12;KOSM.HIG;szt;13,00;8;10,89;15,27;A;Chemia Domowa i Drogeria NOVA
+ZR-0474;5901100004743;1474;W³osy i jama ustna P³yn do p³ukania ust Sensodyne 75ml;Sensodyne;Haleon;75ml;12;KOSM.HIG;szt;4,00;10;10,99;14,47;A;Chemia Domowa i Drogeria NOVA
+ZR-0475;5901100004750;1475;W³osy i jama ustna Szampon przeciw³upie¿owy Colgate 75ml;Colgate;Colgate;75ml;12;KOSM.HIG;szt;71,00;24;12,16;15,75;A;Chemia Domowa i Drogeria NOVA
+ZR-0476;5901100004767;1476;W³osy i jama ustna Szampon przeciw³upie¿owy Elmex 400ml;Elmex;Colgate;400ml;12;KOSM.HIG;szt;32,00;24;11,72;14,87;A;Chemia Domowa i Drogeria NOVA
+ZR-0477;5901100004774;1477;W³osy i jama ustna Szampon przeciw³upie¿owy Head&Shoulders 400ml;Head&Shoulders;P&G;400ml;12;KOSM.HIG;szt;5,00;8;10,58;14,17;A;Chemia Domowa i Drogeria NOVA
+ZR-0478;5901100004781;1478;W³osy i jama ustna Szampon przeciw³upie¿owy Pantene 400ml;Pantene;P&G;400ml;12;KOSM.HIG;szt;29,00;12;11,21;15,40;A;Chemia Domowa i Drogeria NOVA
+ZR-0479;5901100004798;1479;W³osy i jama ustna Szampon przeciw³upie¿owy Sensodyne 75ml;Sensodyne;Haleon;75ml;12;KOSM.HIG;szt;47,00;20;9,67;12,13;A;Chemia Domowa i Drogeria NOVA
+ZR-0480;5901100004804;1480;W³osy i jama ustna Szampon regeneruj¹cy Colgate 400ml;Colgate;Colgate;400ml;12;KOSM.HIG;szt;29,00;10;12,63;19,00;A;Chemia Domowa i Drogeria NOVA
+ZR-0481;5901100004811;1481;W³osy i jama ustna Szampon regeneruj¹cy Elmex 400ml;Elmex;Colgate;400ml;12;KOSM.HIG;szt;27,00;15;11,72;16,72;A;Chemia Domowa i Drogeria NOVA
+ZR-0482;5901100004828;1482;W³osy i jama ustna Szampon regeneruj¹cy Elmex 75ml;Elmex;Colgate;75ml;12;KOSM.HIG;szt;76,00;24;12,35;15,67;A;Chemia Domowa i Drogeria NOVA
+ZR-0483;5901100004835;1483;W³osy i jama ustna Szczoteczka medium Pantene 75ml;Pantene;P&G;75ml;12;KOSM.HIG;szt;37,00;20;11,26;16,71;A;Chemia Domowa i Drogeria NOVA
+ZR-0484;5901100004842;1484;Karma dla kota Karma sucha kurczak Purina 340g;Purina;Purina;340g;12;ZWIERZ;szt;37,00;15;3,83;5,25;B;ZooHurt Karmy i Akcesoria
+ZR-0485;5901100004859;1485;Karma dla kota Karma sucha kurczak Sheba 1,4kg;Sheba;Mars Petcare;1,4kg;12;ZWIERZ;szt;20,00;8;3,97;5,24;B;ZooHurt Karmy i Akcesoria
+ZR-0486;5901100004866;1486;Karma dla kota Karma sucha kurczak Sheba 800g;Sheba;Mars Petcare;800g;12;ZWIERZ;szt;74,00;20;2,83;4,14;B;ZooHurt Karmy i Akcesoria
+ZR-0487;5901100004873;1487;Karma dla kota Karma sucha sterylizowane Felix 85g;Felix;Purina;85g;12;ZWIERZ;szt;22,00;8;2,91;4,23;B;ZooHurt Karmy i Akcesoria
+ZR-0488;5901100004880;1488;Karma dla kota Karma sucha sterylizowane Purina 1,4kg;Purina;Purina;1,4kg;12;ZWIERZ;szt;51,00;15;3,99;5,93;B;ZooHurt Karmy i Akcesoria
+ZR-0489;5901100004897;1489;Karma dla kota Saszetka drób Felix 1,4kg;Felix;Purina;1,4kg;12;ZWIERZ;szt;26,00;15;3,34;4,42;B;ZooHurt Karmy i Akcesoria
+ZR-0490;5901100004903;1490;Karma dla kota Saszetka drób Felix 800g;Felix;Purina;800g;12;ZWIERZ;szt;47,00;15;3,25;4,07;B;ZooHurt Karmy i Akcesoria
+ZR-0491;5901100004910;1491;Karma dla kota Saszetka drób Purina 1,4kg;Purina;Purina;1,4kg;12;;szt;43,00;24;2,77;3,64;B;ZooHurt Karmy i Akcesoria
+ZR-0492;5901100004927;1492;Karma dla kota Saszetka drób Purina 800g;Purina;Purina;800g;12;ZWIERZ;szt;34,00;20;3,48;5,25;B;ZooHurt Karmy i Akcesoria
+ZR-0493;5901100004934;1493;Karma dla kota Saszetka drób Sheba 1,4kg;Sheba;Mars Petcare;1,4kg;12;ZWIERZ;szt;51,00;24;2,65;3,55;B;ZooHurt Karmy i Akcesoria
+ZR-0494;5901100004941;1494;Karma dla kota Saszetka drób Whiskas 1,4kg;Whiskas;Mars Petcare;1,4kg;12;;szt;43,00;15;3,90;5,81;B;ZooHurt Karmy i Akcesoria
+ZR-0495;5901100004958;1495;Karma dla kota Saszetka wo³owina Purina 85g;Purina;Purina;85g;12;ZWIERZ;szt;14,00;10;3,62;4,57;B;ZooHurt Karmy i Akcesoria
+ZR-0496;5901100004965;1496;Karma dla kota Saszetka wo³owina Sheba 340g;Sheba;Mars Petcare;340g;12;ZWIERZ;szt;32,00;24;3,08;4,27;B;ZooHurt Karmy i Akcesoria
+ZR-0497;5901100004972;1497;Karma dla kota Saszetka ³osoœ Felix 800g;Felix;Purina;800g;12;ZWIERZ;szt;67,00;24;2,97;4,21;B;ZooHurt Karmy i Akcesoria
+ZR-0498;5901100004989;1498;Karma dla kota Saszetka ³osoœ Purina 340g;Purina;Purina;340g;12;ZWIERZ;szt;40,00;15;3,93;5,15;B;ZooHurt Karmy i Akcesoria
+ZR-0499;5901100004996;1499;Karma dla kota Saszetka ³osoœ Purina 85g;Purina;Purina;85g;12;ZWIERZ;szt;33,00;20;3,78;5,03;B;ZooHurt Karmy i Akcesoria
+ZR-0500;5901100005009;1500;Karma dla kota Saszetka ³osoœ Sheba 340g;Sheba;Mars Petcare;340g;12;ZWIERZ;szt;30,00;8;4,19;5,64;B;ZooHurt Karmy i Akcesoria
+ZR-0501;5901100005016;1501;Karma dla kota Saszetka ³osoœ Whiskas 1,4kg;Whiskas;Mars Petcare;1,4kg;12;ZWIERZ;szt;69,00;20;4,00;5,81;B;ZooHurt Karmy i Akcesoria
+ZR-0502;5901100005023;1502;Karma dla psa Karma sucha Adult Brit 3kg;Brit;Vafo;3kg;6;ZWIERZ;szt;38,00;24;9,06;11,82;B;ZooHurt Karmy i Akcesoria
+ZR-0503;5901100005030;1503;Karma dla psa Karma sucha Adult Brit 400g;Brit;Vafo;400g;6;ZWIERZ;szt;43,00;20;8,92;12,53;B;ZooHurt Karmy i Akcesoria
+ZR-0504;5901100005047;1504;Karma dla psa Karma sucha Adult Dolina Noteci 400g;Dolina Noteci;Dolina Noteci;400g;6;ZWIERZ;szt;29,00;12;9,38;12,02;B;ZooHurt Karmy i Akcesoria
+ZR-0505;5901100005054;1505;Karma dla psa Karma sucha Adult Pedigree 800g;Pedigree;Mars Petcare;800g;6;ZWIERZ;szt;10,00;8;8,63;11,19;B;ZooHurt Karmy i Akcesoria
+ZR-0506;5901100005061;1506;Karma dla psa Przysmak Dentastix Brit 400g;Brit;Vafo;400g;6;ZWIERZ;szt;5,00;10;9,86;13,54;B;ZooHurt Karmy i Akcesoria
+ZR-0507;5901100005078;1507;Karma dla psa Przysmak Dentastix Chappi 800g;Chappi;Mars Petcare;800g;6;ZWIERZ;szt;27,00;15;9,77;13,87;B;ZooHurt Karmy i Akcesoria
+ZR-0508;5901100005085;1508;Karma dla psa Przysmak Dentastix Dolina Noteci 400g;Dolina Noteci;Dolina Noteci;400g;6;ZWIERZ;szt;53,00;15;9,76;14,73;B;ZooHurt Karmy i Akcesoria
+ZR-0509;5901100005092;1509;Karma dla psa Przysmak Dentastix Pedigree 3kg;Pedigree;Mars Petcare;3kg;6;ZWIERZ;szt;39,00;20;6,88;8,98;B;ZooHurt Karmy i Akcesoria
+ZR-0510;5901100005108;1510;Karma dla psa Puszka drób Brit 400g;Brit;Vafo;400g;6;ZWIERZ;szt;60,00;24;7,72;11,55;B;ZooHurt Karmy i Akcesoria
+ZR-0511;5901100005115;1511;Karma dla psa Puszka wo³owina Brit 3kg;Brit;Vafo;3kg;6;ZWIERZ;szt;49,00;24;9,56;12,23;B;ZooHurt Karmy i Akcesoria
+ZR-0512;5901100005122;1512;Karma dla psa Puszka wo³owina Brit 400g;Brit;Vafo;400g;6;ZWIERZ;szt;29,00;10;8,24;11,40;B;ZooHurt Karmy i Akcesoria
+ZR-0513;5901100005139;1513;Karma dla psa Puszka wo³owina Chappi 800g;Chappi;Mars Petcare;800g;6;ZWIERZ;szt;48,00;15;6,30;9,13;B;ZooHurt Karmy i Akcesoria
+ZR-0514;5901100005146;1514;Karma dla psa Puszka wo³owina Dolina Noteci 3kg;Dolina Noteci;Dolina Noteci;3kg;6;ZWIERZ;szt;63,00;20;9,11;11,91;B;ZooHurt Karmy i Akcesoria
+ZR-0515;5901100005153;1515;Karma dla psa Puszka wo³owina Pedigree 400g;Pedigree;Mars Petcare;400g;6;ZWIERZ;szt;38,00;24;6,49;8,54;B;ZooHurt Karmy i Akcesoria
+ZR-0516;5901100005160;1516;¯wirki ¯wirek bentonitowy naturalny Bazyl 3,8L;Bazyl;Celta;3,8L;4;ZWIERZ;szt;21,00;10;11,30;15,35;B;ZooHurt Karmy i Akcesoria
+ZR-0517;5901100005177;1517;¯wirki ¯wirek bentonitowy naturalny Benek 10L;Benek;Certech;10L;4;ZWIERZ;szt;13,00;8;11,98;16,59;B;ZooHurt Karmy i Akcesoria
+ZR-0518;5901100005184;1518;¯wirki ¯wirek lawendowy Bazyl 10L;Bazyl;Celta;10L;4;ZWIERZ;szt;28,00;8;15,35;21,67;B;ZooHurt Karmy i Akcesoria
+ZR-0519;5901100005191;1519;¯wirki ¯wirek lawendowy Bazyl 5L;Bazyl;Celta;5L;4;ZWIERZ;szt;29,00;8;16,55;20,69;B;ZooHurt Karmy i Akcesoria
+ZR-0520;5901100005207;1520;¯wirki ¯wirek silikonowy Bazyl 10L;Bazyl;Celta;10L;4;ZWIERZ;szt;0,00;10;14,49;21,14;B;ZooHurt Karmy i Akcesoria
+RAZEM;;;Pozycji: 520;;;;;;;18297,00;;;;;

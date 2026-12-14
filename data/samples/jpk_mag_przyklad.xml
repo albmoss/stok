@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<JPK xmlns="http://jpk.mf.gov.pl/wzor/2016/03/09/03093/">
+  <Naglowek>
+    <KodFormularza kodSystemowy="JPK_MAG (1)" wersjaSchemy="1-0">JPK_MAG</KodFormularza>
+    <WariantFormularza>1</WariantFormularza>
+    <CelZlozenia>1</CelZlozenia>
+    <DataWytworzeniaJPK>2026-12-14T09:00:00</DataWytworzeniaJPK>
+    <DataOd>2026-12-01</DataOd>
+    <DataDo>2026-12-14</DataDo>
+    <DomyslnyKodWaluty>PLN</DomyslnyKodWaluty>
+  </Naglowek>
+  <Podmiot1>
+    <IdentyfikatorPodmiotu>
+      <NIP>5261001234</NIP>
+      <PelnaNazwa>Delikatesy Zielony Róg</PelnaNazwa>
+    </IdentyfikatorPodmiotu>
+  </Podmiot1>
+  <Magazyn>MAG-01</Magazyn>
+  <PZ>
+    <PZWartosc>
+      <NumerPZ>PZ/JPK/2026/12/001</NumerPZ>
+      <DataPZ>2026-12-14</DataPZ>
+      <WartoscPZ>74.10</WartoscPZ>
+      <DataOtrzymaniaPZ>2026-12-14</DataOtrzymaniaPZ>
+      <Dostawca>Mlekpol Dystrybucja</Dostawca>
+    </PZWartosc>
+      <PZWiersz>
+        <Numer2PZ>PZ/JPK/2026/12/001</Numer2PZ>
+        <KodTowaruPZ>ZR-0001</KodTowaruPZ>
+        <NazwaTowaruPZ>Jogurt naturalny Grecki Zott 330g</NazwaTowaruPZ>
+        <IloscPrzyjetaPZ>10.00</IloscPrzyjetaPZ>
+        <JednostkaMiaryPZ>szt</JednostkaMiaryPZ>
+        <CenaJednPZ>2.02</CenaJednPZ>
+        <WartoscPozycjiPZ>20.20</WartoscPozycjiPZ>
+      </PZWiersz>
+      <PZWiersz>
+        <Numer2PZ>PZ/JPK/2026/12/001</Numer2PZ>
+        <KodTowaruPZ>ZR-0002</KodTowaruPZ>
+        <NazwaTowaruPZ>Jogurt naturalny Gęsty Piątnica 330g</NazwaTowaruPZ>
+        <IloscPrzyjetaPZ>10.00</IloscPrzyjetaPZ>
+        <JednostkaMiaryPZ>szt</JednostkaMiaryPZ>
+        <CenaJednPZ>2.56</CenaJednPZ>
+        <WartoscPozycjiPZ>25.60</WartoscPozycjiPZ>
+      </PZWiersz>
+      <PZWiersz>
+        <Numer2PZ>PZ/JPK/2026/12/001</Numer2PZ>
+        <KodTowaruPZ>ZR-0003</KodTowaruPZ>
+        <NazwaTowaruPZ>Jogurt naturalny Gęsty Piątnica 400g</NazwaTowaruPZ>
+        <IloscPrzyjetaPZ>10.00</IloscPrzyjetaPZ>
+        <JednostkaMiaryPZ>szt</JednostkaMiaryPZ>
+        <CenaJednPZ>2.83</CenaJednPZ>
+        <WartoscPozycjiPZ>28.30</WartoscPozycjiPZ>
+      </PZWiersz>
+  </PZ>
+  <WZ>
+    <WZWartosc>
+      <NumerWZ>WZ/JPK/2026/12/001</NumerWZ>
+      <DataWZ>2026-12-14</DataWZ>
+      <WartoscWZ>16.28</WartoscWZ>
+      <DataWydaniaWZ>2026-12-14</DataWydaniaWZ>
+      <OdbiorcaWZ>Restauracja Pod Lipą</OdbiorcaWZ>
+    </WZWartosc>
+      <WZWiersz>
+        <Numer2WZ>WZ/JPK/2026/12/001</Numer2WZ>
+        <KodTowaruWZ>ZR-0007</KodTowaruWZ>
+        <NazwaTowaruWZ>Jogurt naturalny Klasyczny Zott 330g</NazwaTowaruWZ>
+        <IloscWydanaWZ>2.00</IloscWydanaWZ>
+        <JednostkaMiaryWZ>szt</JednostkaMiaryWZ>
+        <CenaJednWZ>2.44</CenaJednWZ>
+        <WartoscPozycjiWZ>4.88</WartoscPozycjiWZ>
+      </WZWiersz>
+      <WZWiersz>
+        <Numer2WZ>WZ/JPK/2026/12/001</Numer2WZ>
+        <KodTowaruWZ>ZR-0008</KodTowaruWZ>
+        <NazwaTowaruWZ>Jogurt naturalny Skyr Danone 150g</NazwaTowaruWZ>
+        <IloscWydanaWZ>2.00</IloscWydanaWZ>
+        <JednostkaMiaryWZ>szt</JednostkaMiaryWZ>
+        <CenaJednWZ>2.32</CenaJednWZ>
+        <WartoscPozycjiWZ>4.64</WartoscPozycjiWZ>
+      </WZWiersz>
+      <WZWiersz>
+        <Numer2WZ>WZ/JPK/2026/12/001</Numer2WZ>
+        <KodTowaruWZ>ZR-0009</KodTowaruWZ>
+        <NazwaTowaruWZ>Jogurt naturalny Skyr Piątnica 150g</NazwaTowaruWZ>
+        <IloscWydanaWZ>2.00</IloscWydanaWZ>
+        <JednostkaMiaryWZ>szt</JednostkaMiaryWZ>
+        <CenaJednWZ>3.38</CenaJednWZ>
+        <WartoscPozycjiWZ>6.76</WartoscPozycjiWZ>
+      </WZWiersz>
+  </WZ>
+  <RW>
+    <RWWartosc>
+      <NumerRW>RW/JPK/2026/12/001</NumerRW>
+      <DataRW>2026-12-14</DataRW>
+      <WartoscRW>7.10</WartoscRW>
+      <DataWydaniaRW>2026-12-14</DataWydaniaRW>
+      <SkadRW>MAG-01</SkadRW>
+      <DokadRW>Straty i degustacja</DokadRW>
+    </RWWartosc>
+      <RWWiersz>
+        <Numer2RW>RW/JPK/2026/12/001</Numer2RW>
+        <KodTowaruRW>ZR-0011</KodTowaruRW>
+        <NazwaTowaruRW>Kefir i maślanka Stracciatella Bakoma 1L</NazwaTowaruRW>
+        <IloscWydanaRW>1.00</IloscWydanaRW>
+        <JednostkaMiaryRW>szt</JednostkaMiaryRW>
+        <CenaJednRW>2.30</CenaJednRW>
+        <WartoscPozycjiRW>2.30</WartoscPozycjiRW>
+      </RWWiersz>
+      <RWWiersz>
+        <Numer2RW>RW/JPK/2026/12/001</Numer2RW>
+        <KodTowaruRW>ZR-0012</KodTowaruRW>
+        <NazwaTowaruRW>Masło ekstra 82% Mlekovita 300g</NazwaTowaruRW>
+        <IloscWydanaRW>1.00</IloscWydanaRW>
+        <JednostkaMiaryRW>szt</JednostkaMiaryRW>
+        <CenaJednRW>4.80</CenaJednRW>
+        <WartoscPozycjiRW>4.80</WartoscPozycjiRW>
+      </RWWiersz>
+  </RW>
+</JPK>
