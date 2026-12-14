@@ -15,7 +15,7 @@ const state = {
 export default {
   id: 'pulpit',
   label: 'Pulpit',
-  icon: 'dashboard',
+  icon: 'home',
 
   resetState() {
     state.showAllRefills = false;
@@ -113,30 +113,35 @@ export default {
     ];
 
     const quickShortcuts = [
-      { label: 'Nowa sprzedaż', ic: 'cart', run: () => openSaleModal() },
-      { label: 'Przyjęcie PZ', ic: 'inbox', run: () => openReceiptModal() },
-      { label: 'Nowe zamówienie', ic: 'clipboard', run: () => openOrderModal() },
-      { label: 'Skan dokumentu', ic: 'camera', run: () => openScanDocumentModal({ defaultKind: 'auto' }) },
-      { label: 'Import z kasy', ic: 'upload', run: () => navigateTo('import') }
+      { label: 'Sprzedaż', title: 'Nowa sprzedaż', ic: 'cart', tone: 'ok', run: () => openSaleModal() },
+      { label: 'Przyjęcie', title: 'Przyjęcie PZ', ic: 'inbox', tone: 'cyan', run: () => openReceiptModal() },
+      { label: 'Zamówienie', title: 'Nowe zamówienie', ic: 'clipboard', tone: 'violet', run: () => openOrderModal() },
+      { label: 'Skan', title: 'Skan dokumentu', ic: 'camera', tone: 'warn', run: () => openScanDocumentModal({ defaultKind: 'auto' }) },
+      { label: 'Import', title: 'Import z kasy lub pliku', ic: 'upload', tone: 'accent', run: () => navigateTo('import') }
     ];
 
-    const quickStrip = h(
-      'div',
-      { class: 'quick-strip', role: 'toolbar', 'aria-label': 'Szybki dostęp' },
-      h('span', { class: 'quick-strip-label' }, 'Szybki dostęp'),
+    const quickCard = h(
+      'section',
+      { class: 'surface quick-card', 'aria-label': 'Szybki dostęp' },
       h(
         'div',
-        { class: 'quick-strip-pills' },
+        { class: 'quick-card-head' },
+        h('span', { class: 'quick-card-title' }, 'Szybki dostęp')
+      ),
+      h(
+        'div',
+        { class: 'quick-tiles' },
         quickShortcuts.map((q) =>
           h(
             'button',
             {
               type: 'button',
-              class: 'quick-pill',
+              class: 'quick-tile',
+              title: q.title,
               onclick: q.run
             },
-            icon(q.ic, 13),
-            q.label
+            h('span', { class: ['quick-tile-ic', `page-icon-${q.tone}`], 'aria-hidden': 'true' }, icon(q.ic, 16)),
+            h('span', { class: 'quick-tile-label' }, q.label)
           )
         )
       )
@@ -149,12 +154,11 @@ export default {
         : null;
 
     const header = pageHeader({
-      iconName: 'dashboard',
+      iconName: 'home',
       tone: 'accent',
       title: headingTitle,
       titlePrefix,
-      stats: pulsePills,
-      extra: quickStrip
+      stats: pulsePills
     });
 
     const refillHelpSlot = h('div');
@@ -432,7 +436,7 @@ export default {
       'div',
       { class: 'pulpit-grid' },
       refillsPanel,
-      h('div', { class: 'pulpit-side' }, deliveriesCard, posCard)
+      h('div', { class: 'pulpit-side' }, quickCard, deliveriesCard, posCard)
     );
 
     const sortedCats = [...categories].sort((a, b) => {
