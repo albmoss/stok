@@ -26,6 +26,20 @@ flowchart LR
 
 Całość opiera się na jednym przepływie. Rozproszone dane ze sklepu (eksporty z programów handlowych, raporty z kas, faktury) przechodzą przez warstwę porządkowania i poprawiania braków, po czym trafiają do jednej wspólnej bazy sklepu. Z tej bazy korzysta panel operacyjny oraz moduły od biurokracji i integracji (KSeF, weryfikacja VAT, eksport księgowy, kasa POS). Taka konstrukcja pozwala bez przepisywania całości dopinać kolejne elementy, takie jak asystent AI działający na danych sklepu czy automatyczna wysyłka zamówień.
 
+## Jak to wygląda
+
+Pulpit: braki pogrupowane po dostawcach, dostawy w drodze i utarg z kas.
+
+![Pulpit](docs/pulpit.png)
+
+Import eksportu z PC-Market: kodowanie cp1250, wiersz nad tabelą i podsumowanie są wykrywane, kolumny dopasowane, a produkty bez kategorii dostają propozycję przed zapisem.
+
+![Import](docs/import.png)
+
+Zamówienie do dostawcy z wczytanych braków. Przy każdej pozycji widać stan, średnią sprzedaż i czas dostawy, z których wyszła ilość.
+
+![Zamówienie](docs/zamowienie.png)
+
 ## Tryb bez klucza i opcjonalne AI
 
 ```mermaid
