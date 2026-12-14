@@ -13,7 +13,7 @@ const PROVIDER_META = {
 const MODEL_PRESETS = {
   gemini: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-3.5-flash-lite'],
   anthropic: ['claude-haiku-4-5', 'claude-sonnet-4-5'],
-  openai: ['gpt-6-luna', 'gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4.1'],
+  openai: ['gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4.1'],
   openrouter: ['google/gemini-2.5-flash', 'anthropic/claude-haiku-4-5', 'openai/gpt-4o-mini'],
   xai: ['grok-2-vision-1212', 'grok-3-mini'],
   groq: ['meta-llama/llama-4-scout-17b-16e-instruct'],
@@ -90,7 +90,7 @@ function detectApiKey(rawKey) {
       provider: 'openai',
       presetKey: 'openai',
       label: 'OpenAI',
-      defaultModel: 'gpt-6-luna',
+      defaultModel: 'gpt-4o-mini',
       baseUrl: null
     };
   }
@@ -156,13 +156,16 @@ export async function mountSettingsContent(root, { inModal = false, initialTab =
     env: data?.ksef?.env || 'test',
     nip: data?.ksef?.nip || '',
     token: '',
+    revealToken: false,
     saving: false,
     testing: false,
     testResult: null,
     certBusy: false,
     retryBusy: false,
     retryResult: null,
-    certPassword: ''
+    certPassword: '',
+    certFile: null,
+    keyFile: null
   };
 
   let modeBusy = false;
@@ -605,6 +608,24 @@ export async function mountSettingsContent(root, { inModal = false, initialTab =
       value: adv.apiKey,
       oninput: (e) => { adv.apiKey = e.target.value; }
     });
+    const advKeyWrap = h(
+      'div',
+      { class: 'secret-wrap' },
+      keyInput,
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'secret-toggle',
+          'aria-label': adv.reveal ? 'Ukryj klucz' : 'Pokaż klucz',
+          onclick: () => {
+            adv.reveal = !adv.reveal;
+            paintAdvanced();
+          }
+        },
+        icon(adv.reveal ? 'eyeOff' : 'eye', 14)
+      )
+    );
 
     const existingOpen = advSlot.querySelector('details')?.open || false;
 
@@ -649,7 +670,7 @@ export async function mountSettingsContent(root, { inModal = false, initialTab =
             { class: 'form-grid' },
             field('Adres URL (Base URL)', urlInput),
             field('Model', modelInput),
-            field('Klucz API (opcjonalnie)', keyInput, true)
+            field('Klucz API (opcjonalnie)', advKeyWrap, true)
           ),
           h(
             'div',
@@ -786,6 +807,8 @@ export async function mountSettingsContent(root, { inModal = false, initialTab =
       if (ksefState.certPassword) fd.append('password', ksefState.certPassword);
       await api.post('/ksef/offline-cert/upload', fd);
       ksefState.certPassword = '';
+      ksefState.certFile = null;
+      ksefState.keyFile = null;
       data = await api.get('/settings');
       toast('Zapisano certyfikat offline KSeF Typ 2', 'ok');
     } catch (err) {
@@ -829,6 +852,35 @@ export async function mountSettingsContent(root, { inModal = false, initialTab =
     }
   }
 
+  function filePickControl(label, file, accept, onPick) {
+    const input = h('input', {
+      type: 'file',
+      accept,
+      hidden: true,
+      onchange: (e) => {
+        const picked = e.target.files?.[0] || null;
+        onPick(picked);
+      }
+    });
+    return h(
+      'div',
+      { class: 'field' },
+      h('span', { class: 'field-label' }, label),
+      input,
+      h(
+        'button',
+        {
+          type: 'button',
+          class: ['file-pick-btn', file && 'has-file'],
+          onclick: () => input.click()
+        },
+        icon(file ? 'check' : 'upload', 15),
+        h('span', { class: 'file-pick-name' }, file ? file.name : 'Wybierz plik...'),
+        h('span', { class: 'file-pick-ext' }, accept.replace(/\./g, '').toUpperCase().split(',')[0])
+      )
+    );
+  }
+
   function paintKsef() {
     const info = data?.ksef || {};
     const cert = info.offline_cert || {};
@@ -839,22 +891,126 @@ export async function mountSettingsContent(root, { inModal = false, initialTab =
       { id: 'prod', label: 'Produkcyjne' }
     ];
     const t = ksefState.testResult;
-    const certInput = h('input', { type: 'file', accept: '.pem,.crt,.cer', class: 'input' });
-    const keyInput = h('input', { type: 'file', accept: '.pem,.key', class: 'input' });
 
-    const offlineCertBox = h(
-      'div',
-      { class: 'settings-quick-box' },
+    const ksefConnCard = h(
+      'section',
+      { class: 'settings-card' },
       h(
         'div',
-        { class: 'settings-ksef-head' },
+        { class: 'settings-card-head' },
         h(
           'div',
-          { class: 'chip-group' },
-          icon('shield', 15),
-          h('strong', { style: { fontSize: '13.5px' } }, 'Certyfikat offline (Typ 2)'),
+          { class: 'settings-card-title' },
+          h('span', { class: 'settings-card-ic' }, icon('fileText', 16)),
+          h('strong', null, 'Połączenie z KSeF 2.0'),
+          info.configured ? badge(`Połączono · ${info.masked_token || 'token'}`, 'ok', 'check') : badge('Brak tokena', 'neutral')
+        ),
+        h(
+          'div',
+          { class: 'seg-control' },
+          envs.map((ev) =>
+            h(
+              'button',
+              {
+                type: 'button',
+                class: ['seg-btn', ksefState.env === ev.id && 'is-active'],
+                'aria-pressed': String(ksefState.env === ev.id),
+                onclick: () => {
+                  ksefState.env = ev.id;
+                  paintKsef();
+                }
+              },
+              ev.label
+            )
+          )
+        )
+      ),
+      h(
+        'div',
+        { class: 'form-grid settings-form-grid' },
+        field(
+          'NIP sklepu',
+          h('input', {
+            type: 'text',
+            class: 'input',
+            placeholder: 'np. 5260250274',
+            value: ksefState.nip,
+            oninput: (e) => { ksefState.nip = e.target.value; }
+          })
+        ),
+        field(
+          'Token KSeF (Aplikacja Podatnika 2.0)',
+          h(
+            'div',
+            { class: 'secret-wrap' },
+            h('input', {
+              type: ksefState.revealToken ? 'text' : 'password',
+              class: 'input input-secret',
+              placeholder: info.has_token ? `Zapisany: ${info.masked_token}` : 'Wklej token (opcjonalnie)',
+              value: ksefState.token,
+              oninput: (e) => { ksefState.token = e.target.value; }
+            }),
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'secret-toggle',
+                'aria-label': ksefState.revealToken ? 'Ukryj token' : 'Pokaż token',
+                onclick: () => {
+                  ksefState.revealToken = !ksefState.revealToken;
+                  paintKsef();
+                }
+              },
+              icon(ksefState.revealToken ? 'eyeOff' : 'eye', 14)
+            )
+          )
+        )
+      ),
+      t &&
+        h(
+          'div',
+          { class: ['settings-notice', t.ok ? 'is-ok' : 'is-crit'] },
+          icon(t.ok ? 'check' : 'alertCircle', 14),
+          h('span', null, t.message || (t.ok ? `OK (${t.latency_ms} ms)` : 'Błąd połączenia'))
+        ),
+      h(
+        'div',
+        { class: 'settings-card-foot' },
+        h(
+          'button',
+          { type: 'button', class: 'btn btn-soft btn-sm', disabled: ksefState.testing, onclick: testKsef },
+          icon('zap', 14),
+          ksefState.testing ? 'Sprawdzanie...' : 'Testuj połączenie'
+        ),
+        info.has_token &&
+          h(
+            'button',
+            { type: 'button', class: 'btn btn-ghost btn-sm', onclick: clearKsef },
+            icon('trash', 14),
+            'Usuń token'
+          ),
+        h(
+          'button',
+          { type: 'button', class: 'btn btn-primary btn-sm', style: { marginLeft: 'auto' }, disabled: ksefState.saving, onclick: saveKsef },
+          icon('check', 14),
+          ksefState.saving ? 'Zapisywanie...' : 'Zapisz KSeF'
+        )
+      )
+    );
+
+    const offlineCertCard = h(
+      'section',
+      { class: 'settings-card' },
+      h(
+        'div',
+        { class: 'settings-card-head' },
+        h(
+          'div',
+          { class: 'settings-card-title' },
+          h('span', { class: 'settings-card-ic' }, icon('shield', 16)),
+          h('strong', null, 'Certyfikat offline (Typ 2)'),
           cert.configured
-            ? badge(`${cert.algorithm || 'PEM'} · ważny do ${cert.valid_until || ''}`, 'ok', 'check')
+            ? badge(`${cert.algorithm || 'PEM'} · do ${cert.valid_until || ''}`, 'ok', 'check')
             : badge('Brak (tylko QR I)', 'neutral')
         ),
         badge(
@@ -872,22 +1028,35 @@ export async function mountSettingsContent(root, { inModal = false, initialTab =
         ),
       h(
         'div',
-        { class: 'form-grid' },
-        field('Certyfikat Typ 2 (.pem)', certInput),
-        field('Klucz prywatny (.pem)', keyInput)
+        { class: 'form-grid settings-form-grid' },
+        filePickControl('Certyfikat Typ 2 (.pem)', ksefState.certFile, '.pem,.crt,.cer', (f) => {
+          ksefState.certFile = f;
+          paintKsef();
+        }),
+        filePickControl('Klucz prywatny (.pem)', ksefState.keyFile, '.pem,.key', (f) => {
+          ksefState.keyFile = f;
+          paintKsef();
+        })
       ),
+      ksefState.retryResult &&
+        h(
+          'div',
+          { class: ['settings-notice', ksefState.retryResult.error ? 'is-warn' : 'is-ok'] },
+          icon(ksefState.retryResult.error ? 'alertCircle' : 'check', 14),
+          h('span', null, ksefState.retryResult.error || `Wysłano: ${ksefState.retryResult.sent || 0} · Pozostało offline: ${ksefState.retryResult.still_offline || 0}`)
+        ),
       h(
         'div',
-        { class: 'settings-adv-foot' },
+        { class: 'settings-card-foot' },
         h(
           'button',
           {
             type: 'button',
             class: 'btn btn-soft btn-sm',
-            disabled: ksefState.certBusy,
-            onclick: () => uploadOfflineCert(certInput.files?.[0], keyInput.files?.[0])
+            disabled: ksefState.certBusy || !ksefState.certFile || !ksefState.keyFile,
+            onclick: () => uploadOfflineCert(ksefState.certFile, ksefState.keyFile)
           },
-          icon('upload', 13),
+          icon('upload', 14),
           'Wgraj PEM'
         ),
         h(
@@ -898,14 +1067,14 @@ export async function mountSettingsContent(root, { inModal = false, initialTab =
             disabled: ksefState.certBusy,
             onclick: generateTestOfflineCert
           },
-          icon('wand', 13),
+          icon('wand', 14),
           'Generuj testowy (ECDSA)'
         ),
         cert.configured &&
           h(
             'button',
             { type: 'button', class: 'btn btn-ghost btn-sm', disabled: ksefState.certBusy, onclick: removeOfflineCert },
-            icon('trash', 13),
+            icon('trash', 14),
             'Usuń'
           ),
         h(
@@ -917,120 +1086,22 @@ export async function mountSettingsContent(root, { inModal = false, initialTab =
             disabled: ksefState.retryBusy || pendingCount === 0,
             onclick: retryOfflineKsef
           },
-          icon('refresh', 13),
+          icon('refresh', 14),
           ksefState.retryBusy ? 'Dosyłanie...' : `Dosyłaj zaległe (${pendingCount})`
         )
-      ),
-      ksefState.retryResult &&
-        h(
-          'div',
-          { class: ['test-feedback', ksefState.retryResult.error ? 'tone-warn' : 'tone-ok'] },
-          icon(ksefState.retryResult.error ? 'alertCircle' : 'check', 12),
-          ksefState.retryResult.error || `Wysłano: ${ksefState.retryResult.sent || 0} · Pozostało offline: ${ksefState.retryResult.still_offline || 0}`
-        )
+      )
     );
 
     const resilienceStrip = h(
       'div',
-      { class: 'ext-api-banner-tags', style: { padding: '2px 2px' } },
-      badge('SQLite WAL + FULL (odporność na prąd)', 'ok', 'database'),
+      { class: 'settings-resilience-row' },
+      badge('SQLite WAL + FULL (prąd)', 'ok', 'database'),
       badge('Auto-kopia bazy', 'neutral', 'check'),
-      badge('Deduplikacja kolejki POS', 'neutral', 'monitor'),
+      badge('Deduplikacja POS', 'neutral', 'monitor'),
       badge('Auto-fallback offline24', 'neutral', 'shield')
     );
 
-    ksefSlot.replaceChildren(
-      h(
-        'div',
-        { class: 'settings-quick-box' },
-        h(
-          'div',
-          { class: 'settings-ksef-head' },
-          h(
-            'div',
-            { class: 'chip-group' },
-            icon('fileText', 15),
-            h('strong', { style: { fontSize: '13.5px' } }, 'KSeF 2.0 (MF)'),
-            info.configured ? badge(`Połączono (${info.masked_token || 'token'})`, 'ok', 'check') : badge('Brak tokena', 'neutral')
-          ),
-          h(
-            'div',
-            { class: 'chip-group' },
-            envs.map((ev) =>
-              h(
-                'button',
-                {
-                  type: 'button',
-                  class: 'chip chip-xs',
-                  'aria-pressed': String(ksefState.env === ev.id),
-                  onclick: () => {
-                    ksefState.env = ev.id;
-                    paintKsef();
-                  }
-                },
-                ev.label
-              )
-            )
-          )
-        ),
-        h(
-          'div',
-          { class: 'form-grid' },
-          field(
-            'NIP sklepu (kontekst KSeF)',
-            h('input', {
-              type: 'text',
-              class: 'input',
-              placeholder: 'np. 5260250274',
-              value: ksefState.nip,
-              oninput: (e) => { ksefState.nip = e.target.value; }
-            })
-          ),
-          field(
-            'Token KSeF (z Aplikacji Podatnika 2.0)',
-            h('input', {
-              type: 'password',
-              class: 'input input-secret',
-              placeholder: info.has_token ? `Zapisany: ${info.masked_token}` : 'Wklej token KSeF (opcjonalnie)',
-              value: ksefState.token,
-              oninput: (e) => { ksefState.token = e.target.value; }
-            })
-          )
-        ),
-        h(
-          'div',
-          { class: 'settings-adv-foot' },
-          h(
-            'button',
-            { type: 'button', class: 'btn btn-soft btn-sm', disabled: ksefState.testing, onclick: testKsef },
-            icon('zap', 13),
-            ksefState.testing ? 'Sprawdzanie...' : 'Testuj KSeF'
-          ),
-          t &&
-            h(
-              'span',
-              { class: ['test-feedback', t.ok ? 'tone-ok' : 'tone-crit'] },
-              icon(t.ok ? 'check' : 'alertCircle', 12),
-              t.message || (t.ok ? `OK (${t.latency_ms} ms)` : 'Błąd')
-            ),
-          info.has_token &&
-            h(
-              'button',
-              { type: 'button', class: 'btn btn-ghost btn-sm', onclick: clearKsef },
-              icon('trash', 13),
-              'Usuń token'
-            ),
-          h(
-            'button',
-            { type: 'button', class: 'btn btn-primary btn-sm', style: { marginLeft: 'auto' }, disabled: ksefState.saving, onclick: saveKsef },
-            icon('check', 13),
-            ksefState.saving ? 'Zapisywanie...' : 'Zapisz KSeF'
-          )
-        )
-      ),
-      offlineCertBox,
-      resilienceStrip
-    );
+    ksefSlot.replaceChildren(ksefConnCard, offlineCertCard, resilienceStrip);
   }
 
   const SCOPE_LABELS = {
@@ -1243,17 +1314,22 @@ export async function mountSettingsContent(root, { inModal = false, initialTab =
       : null;
 
     const createBox = h(
-      'div',
-      { class: 'settings-quick-box' },
+      'section',
+      { class: 'settings-card' },
       h(
         'div',
-        { class: 'settings-ksef-head' },
-        h('div', { class: 'chip-group' }, icon('key', 15), h('strong', { style: { fontSize: '13.5px' } }, 'Nowy klucz dostępu')),
-        h('span', { class: 'line-row-sub' }, `${extState.scopes.size} ${fmt.plural(extState.scopes.size, 'uprawnienie', 'uprawnienia', 'uprawnień')}`)
+        { class: 'settings-card-head' },
+        h(
+          'div',
+          { class: 'settings-card-title' },
+          h('span', { class: 'settings-card-ic' }, icon('key', 16)),
+          h('strong', null, 'Nowy klucz dostępu')
+        ),
+        badge(`${extState.scopes.size} ${fmt.plural(extState.scopes.size, 'uprawnienie', 'uprawnienia', 'uprawnień')}`, 'neutral')
       ),
       h(
         'div',
-        { class: 'form-grid' },
+        { class: 'form-grid settings-form-grid' },
         field(
           'Nazwa integracji',
           h('input', {
@@ -1287,7 +1363,7 @@ export async function mountSettingsContent(root, { inModal = false, initialTab =
       h(
         'div',
         { class: 'field' },
-        h('span', { class: 'field-label' }, 'Uprawnienia (scopes)'),
+        h('span', { class: 'field-label' }, 'Uprawnienia'),
         h(
           'div',
           { class: 'chip-group' },
@@ -1312,13 +1388,20 @@ export async function mountSettingsContent(root, { inModal = false, initialTab =
           })
         )
       ),
+      extState.pingResult &&
+        h(
+          'div',
+          { class: ['settings-notice', extState.pingResult.ok ? 'is-ok' : 'is-warn'] },
+          icon(extState.pingResult.ok ? 'check' : 'lock', 14),
+          h('span', null, extState.pingResult.detail)
+        ),
       h(
         'div',
-        { class: 'settings-adv-foot' },
+        { class: 'settings-card-foot' },
         h(
           'button',
           { type: 'button', class: 'btn btn-soft btn-sm', disabled: extState.pinging, onclick: testExtPing },
-          icon('zap', 13),
+          icon('zap', 14),
           extState.pinging ? 'Sprawdzanie...' : 'Sprawdź /api/v1/ping'
         ),
         h(
@@ -1330,89 +1413,106 @@ export async function mountSettingsContent(root, { inModal = false, initialTab =
             disabled: extState.creating,
             onclick: createExtKey
           },
-          icon('plus', 13),
+          icon('plus', 14),
           extState.creating ? 'Tworzenie...' : 'Wygeneruj klucz'
         )
-      ),
-      extState.pingResult &&
-        h(
-          'div',
-          { class: ['test-feedback', extState.pingResult.ok ? 'tone-ok' : 'tone-warn'] },
-          icon(extState.pingResult.ok ? 'check' : 'lock', 12),
-          extState.pingResult.detail
-        )
+      )
     );
 
     const keysList = h(
-      'div',
-      { class: 'ext-api-list' },
+      'section',
+      { class: 'settings-card' },
       h(
         'div',
-        { class: 'ext-api-subhead' },
-        h('span', null, `Klucze (${items.length})`),
-        h('span', { class: 'line-row-sub' }, 'Autoryzacja: Authorization: Bearer lub X-API-Key')
+        { class: 'settings-card-head' },
+        h(
+          'div',
+          { class: 'settings-card-title' },
+          h('strong', null, `Aktywne klucze (${items.length})`)
+        ),
+        h('span', { class: 'line-row-sub' }, 'Authorization: Bearer lub X-API-Key')
       ),
       !items.length
         ? h('div', { class: 'ext-api-empty' }, 'Brak wygenerowanych kluczy API')
-        : items.map((k) => {
-            const busy = extState.busyKeyId === k.id;
-            return h(
-              'div',
-              { class: ['ext-api-row', !k.active && 'is-revoked'] },
-              h(
+        : h(
+            'div',
+            { class: 'ext-api-rows' },
+            items.map((k) => {
+              const busy = extState.busyKeyId === k.id;
+              return h(
                 'div',
-                { class: 'ext-api-row-main' },
+                { class: ['ext-api-row', !k.active && 'is-revoked'] },
                 h(
                   'div',
-                  { class: 'ext-api-row-top' },
-                  h('strong', null, k.name),
-                  k.shop_id ? shopNumBadge(k.shop_id, { compact: true }) : badge('Wszystkie', 'neutral'),
-                  h('code', { class: 'ext-api-prefix' }, `${k.key_prefix}...`),
-                  badge(k.active ? 'Aktywny' : 'Unieważniony', k.active ? 'ok' : 'neutral')
+                  { class: 'ext-api-row-main' },
+                  h(
+                    'div',
+                    { class: 'ext-api-row-top' },
+                    h('strong', null, k.name),
+                    k.shop_id ? shopNumBadge(k.shop_id, { compact: true }) : badge('Wszystkie', 'neutral'),
+                    h('code', { class: 'ext-api-prefix' }, `${k.key_prefix}...`),
+                    badge(k.active ? 'Aktywny' : 'Unieważniony', k.active ? 'ok' : 'neutral')
+                  ),
+                  h(
+                    'div',
+                    { class: 'ext-api-row-scopes' },
+                    (k.scopes || []).map((sc) => h('span', { class: 'ext-api-scope-tag' }, SCOPE_LABELS[sc] || sc)),
+                    h('span', { class: 'line-row-sub' }, `${fmt.num(k.request_count || 0)} zapytań`)
+                  )
                 ),
                 h(
                   'div',
-                  { class: 'ext-api-row-scopes' },
-                  (k.scopes || []).map((sc) => h('span', { class: 'ext-api-scope-tag' }, SCOPE_LABELS[sc] || sc)),
-                  h('span', { class: 'line-row-sub' }, `${fmt.num(k.request_count || 0)} zapytań`)
-                )
-              ),
-              h(
-                'div',
-                { class: 'chip-group' },
-                k.active &&
+                  { class: 'chip-group' },
+                  k.active &&
+                    h(
+                      'button',
+                      { type: 'button', class: 'btn btn-soft btn-sm', disabled: busy, onclick: () => revokeExtKey(k.id) },
+                      'Unieważnij'
+                    ),
                   h(
                     'button',
-                    { type: 'button', class: 'btn btn-soft btn-sm', disabled: busy, onclick: () => revokeExtKey(k.id) },
-                    'Unieważnij'
-                  ),
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    class: 'btn btn-ghost btn-icon',
-                    title: 'Usuń klucz',
-                    'aria-label': 'Usuń klucz',
-                    disabled: busy,
-                    onclick: () => deleteExtKey(k.id)
-                  },
-                  icon('trash', 14)
+                    {
+                      type: 'button',
+                      class: 'btn btn-ghost btn-icon',
+                      title: 'Usuń klucz',
+                      'aria-label': 'Usuń klucz',
+                      disabled: busy,
+                      onclick: () => deleteExtKey(k.id)
+                    },
+                    icon('trash', 14)
+                  )
                 )
-              )
-            );
-          })
+              );
+            })
+          )
     );
 
+    const endpointsList = status.endpoints?.length ? status.endpoints : scopesList;
     const endpointsStrip = h(
-      'div',
-      { class: 'ext-api-endpoints' },
-      scopesList.map((sc) =>
+      'details',
+      { class: 'settings-advanced' },
+      h(
+        'summary',
+        { class: 'settings-advanced-sum' },
+        icon('code', 14),
+        h('span', null, `Dostępne endpointy (/api/v1 · ${endpointsList.length})`),
+        icon('chevronDown', 14)
+      ),
+      h(
+        'div',
+        { class: 'settings-advanced-body' },
         h(
           'div',
-          { class: 'ext-api-ep' },
-          h('span', { class: ['ext-api-method', sc.method === 'POST' && 'is-post'] }, sc.method),
-          h('code', null, sc.path),
-          h('span', { class: 'ext-api-ep-scope' }, sc.id)
+          { class: 'ext-api-endpoints' },
+          endpointsList.map((sc) =>
+            h(
+              'div',
+              { class: 'ext-api-ep' },
+              h('span', { class: ['ext-api-method', sc.method === 'POST' && 'is-post'] }, sc.method),
+              h('code', null, sc.path),
+              h('span', { class: 'ext-api-ep-scope' }, sc.id)
+            )
+          )
         )
       )
     );

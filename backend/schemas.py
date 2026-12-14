@@ -240,6 +240,13 @@ class PosWebhookReceiptIn(BaseModel):
     fiscal_number: str = Field(default="", max_length=64)
     items: list[PosWebhookItemIn] = Field(min_length=1)
 
+    @field_validator("sold_at")
+    @classmethod
+    def valid_webhook_stamp(cls, value: str | None) -> str | None:
+        if not value or not str(value).strip():
+            return None
+        return datetime.fromisoformat(str(value).strip().replace("Z", "+00:00")).replace(tzinfo=None).isoformat(timespec="seconds")
+
 
 class ReceiptItemIn(BaseModel):
     product_id: int

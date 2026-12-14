@@ -242,7 +242,7 @@ def test_quick_api_key_provider_autodetection(isolated_settings_client, monkeypa
             "sk-" + "proj-test-key-1234567890",
             "openai",
             "",
-            "gpt-6-luna",
+            "gpt-4o-mini",
             "OpenAI",
             "OPENAI_API_KEY",
         ),

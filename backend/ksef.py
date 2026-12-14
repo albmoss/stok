@@ -14,6 +14,7 @@ import httpx
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, padding as sym_padding, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, padding as asym_padding, rsa
+from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.x509.oid import NameOID
 
@@ -685,6 +686,16 @@ def save_uploaded_offline_certificate(
         raise db.InputError(f"Nieprawidłowy klucz prywatny PEM lub hasło: {exc}") from exc
     if not isinstance(private_key, (ec.EllipticCurvePrivateKey, rsa.RSAPrivateKey)):
         raise db.InputError("KSeF Typ 2 wymaga klucza ECDSA lub RSA")
+    cert_pub = cert.public_key().public_bytes(
+        encoding=serialization.Encoding.DER,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    key_pub = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.DER,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    if cert_pub != key_pub:
+        raise db.InputError("Klucz prywatny nie pasuje do wgranego certyfikatu PEM")
     target_dir = dest_dir or (ROOT_DIR / "data" / "certs")
     target_dir.mkdir(parents=True, exist_ok=True)
     cert_path = target_dir / "ksef_offline_type2_cert.pem"
@@ -724,7 +735,10 @@ def _sign_certificate_qr(
     path_to_sign = f"{host_only}/certificate/Nip/{seller_nip}/{seller_nip}/{serial_hex}/{invoice_hash_b64url}"
     data_bytes = path_to_sign.encode("utf-8")
     if isinstance(private_key, ec.EllipticCurvePrivateKey):
-        sig = private_key.sign(data_bytes, ec.ECDSA(hashes.SHA256()))
+        der_sig = private_key.sign(data_bytes, ec.ECDSA(hashes.SHA256()))
+        r_int, s_int = decode_dss_signature(der_sig)
+        coord_size = (private_key.curve.key_size + 7) // 8
+        sig = r_int.to_bytes(coord_size, "big") + s_int.to_bytes(coord_size, "big")
     elif isinstance(private_key, rsa.RSAPrivateKey):
         sig = private_key.sign(
             data_bytes,
@@ -1017,6 +1031,7 @@ class KsefClient:
         except httpx.HTTPError as exc:
             return {
                 "ok": False,
+                "network_error": True,
                 "env": self.env,
                 "api_url": self.base_url,
                 "latency_ms": int((time.perf_counter() - started) * 1000),
@@ -1068,7 +1083,12 @@ class KsefClient:
 
         ch = self.check_challenge()
         if not ch.get("ok"):
-            return {"ok": False, "error": ch.get("error") or "Błąd challenge KSeF"}
+            return {
+                "ok": False,
+                "network_error": bool(ch.get("network_error")),
+                "status_code": ch.get("status_code"),
+                "error": ch.get("error") or "Błąd challenge KSeF",
+            }
 
         challenge = ch["challenge"]
         timestamp_ms = ch.get("timestamp_ms")
@@ -1136,7 +1156,7 @@ class KsefClient:
                     "error": "",
                 }
         except httpx.HTTPError as exc:
-            return {"ok": False, "error": f"Błąd komunikacji z KSeF: {exc}"}
+            return {"ok": False, "network_error": True, "error": f"Błąd komunikacji z KSeF: {exc}"}
 
     def fetch_incoming_invoices(self, conn: sqlite3.Connection, shop_id: int, days: int = 30) -> dict:
         if not self.nip or not self.token:
@@ -1243,7 +1263,12 @@ class KsefClient:
     def send_invoice_online(self, xml_text: str, offline_mode: bool = False) -> dict:
         auth = self.authenticate_token()
         if not auth.get("ok"):
-            return {"ok": False, "error": auth.get("error", "Błąd autoryzacji KSeF")}
+            return {
+                "ok": False,
+                "network_error": bool(auth.get("network_error")),
+                "status_code": auth.get("status_code"),
+                "error": auth.get("error", "Błąd autoryzacji KSeF"),
+            }
 
         headers = {"Authorization": f"Bearer {auth['access_token']}"}
         xml_bytes = xml_text.encode("utf-8")
@@ -1294,7 +1319,10 @@ class KsefClient:
                     headers=headers,
                     json=send_body,
                 )
-                client.post(f"{self.base_url}/sessions/online/{session_ref}/close", headers=headers)
+                try:
+                    client.post(f"{self.base_url}/sessions/online/{session_ref}/close", headers=headers)
+                except httpx.HTTPError:
+                    pass
                 if send_resp.status_code not in (200, 201, 202):
                     return {
                         "ok": False,
@@ -1480,12 +1508,12 @@ def retry_offline_queue(conn: sqlite3.Connection, shop_ids: int | list[int] | No
     cfg = get_settings()
     if not queue["items"]:
         return {"attempted": 0, "sent": 0, "still_offline": 0, "results": []}
-    if not cfg.ksef_token or not cfg.ksef_nip:
+    if not cfg.ksef_token:
         return {
             "attempted": 0,
             "sent": 0,
             "still_offline": len(queue["items"]),
-            "error": "Brak tokenu lub NIP KSeF. Skonfiguruj KSeF w Ustawieniach, aby dosłać zaległe faktury.",
+            "error": "Brak tokenu KSeF. Skonfiguruj KSeF w Ustawieniach, aby dosłać zaległe faktury.",
             "results": [],
         }
     sent = 0
@@ -1494,8 +1522,13 @@ def retry_offline_queue(conn: sqlite3.Connection, shop_ids: int | list[int] | No
     for item in queue["items"]:
         xml_text, _ = get_invoice_fa3_xml(conn, item["shop_id"], item["id"])
         shop = queries.shop_dict(conn, item["shop_id"])
+        effective_nip = vat_whitelist.normalize_nip(cfg.ksef_nip or shop.get("nip"))
+        if not effective_nip:
+            still_offline += 1
+            results.append({"invoice_id": item["id"], "doc_number": item["doc_number"], "ok": False, "error": "Brak NIP sklepu"})
+            continue
         env = cfg.ksef_env if cfg.ksef_env in KSEF_BASE_URLS else (shop.get("ksef_env") or "test")
-        client = KsefClient(env=env, nip=cfg.ksef_nip or shop.get("nip"), token=cfg.ksef_token)
+        client = KsefClient(env=env, nip=effective_nip, token=cfg.ksef_token)
         res = client.send_invoice_online(xml_text, offline_mode=True)
         if res.get("ok"):
             ref = res.get("invoice_reference") or res.get("session_reference") or ""

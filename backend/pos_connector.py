@@ -1,11 +1,11 @@
 import csv
 import hashlib
 import io
-import json
 import os
 import secrets
 import shutil
 import socket
+import threading
 import time
 import unicodedata
 import xml.etree.ElementTree as ET
@@ -14,6 +14,18 @@ from pathlib import Path
 from typing import Any
 
 from . import db
+
+_WATCH_FOLDER_LOCKS: dict[int, threading.Lock] = {}
+_WATCH_FOLDER_LOCKS_GUARD = threading.Lock()
+
+
+def _register_lock(register_id: int) -> threading.Lock:
+    with _WATCH_FOLDER_LOCKS_GUARD:
+        lock = _WATCH_FOLDER_LOCKS.get(register_id)
+        if lock is None:
+            lock = threading.Lock()
+            _WATCH_FOLDER_LOCKS[register_id] = lock
+        return lock
 
 
 VAT_TO_PTU = {
@@ -369,54 +381,54 @@ def ingest_webhook_receipt(conn, register_id: int, payload: dict[str, Any]) -> d
     fiscal_no = str(payload.get("fiscal_number") or "").strip()
     receipt_no = str(payload.get("receipt_number") or "").strip() or None
 
-    if fiscal_no:
-        dup = conn.execute(
-            "SELECT id FROM sales WHERE shop_id = ? AND register_id = ? AND fiscal_number = ? LIMIT 1",
-            (shop_id, register_id, fiscal_no),
-        ).fetchone()
-        if dup is not None:
-            return {
-                "sale_id": int(dup["id"]),
-                "duplicate": True,
-                "anomalies": [],
-                "matched_count": 0,
-                "unmatched": [],
-            }
-    if receipt_no:
-        dup = conn.execute(
-            "SELECT id FROM sales WHERE shop_id = ? AND receipt_no = ? LIMIT 1",
-            (shop_id, receipt_no),
-        ).fetchone()
-        if dup is not None:
-            return {
-                "sale_id": int(dup["id"]),
-                "duplicate": True,
-                "anomalies": [],
-                "matched_count": 0,
-                "unmatched": [],
-            }
+    with db.transaction(conn):
+        if fiscal_no:
+            dup = conn.execute(
+                "SELECT id FROM sales WHERE shop_id = ? AND register_id = ? AND fiscal_number = ? LIMIT 1",
+                (shop_id, register_id, fiscal_no),
+            ).fetchone()
+            if dup is not None:
+                return {
+                    "sale_id": int(dup["id"]),
+                    "duplicate": True,
+                    "anomalies": [],
+                    "matched_count": 0,
+                    "unmatched": [],
+                }
+        if receipt_no:
+            dup = conn.execute(
+                "SELECT id FROM sales WHERE shop_id = ? AND receipt_no = ? LIMIT 1",
+                (shop_id, receipt_no),
+            ).fetchone()
+            if dup is not None:
+                return {
+                    "sale_id": int(dup["id"]),
+                    "duplicate": True,
+                    "anomalies": [],
+                    "matched_count": 0,
+                    "unmatched": [],
+                }
 
-    sale_id, anomalies = db.create_sale(
-        conn,
-        shop_id,
-        resolved_items,
-        payment_method=payment,
-        sold_at=str(payload.get("sold_at") or "").strip() or None,
-        register_id=register_id,
-        fiscal_number=fiscal_no,
-        cashier_name=str(payload.get("cashier_name") or payload.get("cashier") or "").strip(),
-        source="pos_webhook",
-        receipt_no=receipt_no,
-        allow_clamp=True,
-        receipt_format=receipt_format,
-        eparagon_kid=str(payload.get("eparagon_kid") or "").strip(),
-    )
-    now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    conn.execute(
-        "UPDATE pos_registers SET status = 'online', last_sync_at = ? WHERE id = ?",
-        (now_iso, register_id),
-    )
-    conn.commit()
+        sale_id, anomalies = db.create_sale(
+            conn,
+            shop_id,
+            resolved_items,
+            payment_method=payment,
+            sold_at=str(payload.get("sold_at") or "").strip() or None,
+            register_id=register_id,
+            fiscal_number=fiscal_no,
+            cashier_name=str(payload.get("cashier_name") or payload.get("cashier") or "").strip(),
+            source="pos_webhook",
+            receipt_no=receipt_no,
+            allow_clamp=True,
+            receipt_format=receipt_format,
+            eparagon_kid=str(payload.get("eparagon_kid") or "").strip(),
+        )
+        now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        conn.execute(
+            "UPDATE pos_registers SET status = 'online', last_sync_at = ? WHERE id = ?",
+            (now_iso, register_id),
+        )
     return {
         "sale_id": sale_id,
         "duplicate": False,
@@ -456,6 +468,11 @@ def generate_webhook_token() -> str:
 
 
 def poll_register_watch_folder(conn, register_id: int) -> dict[str, Any]:
+    with _register_lock(int(register_id)):
+        return _poll_register_watch_folder_unlocked(conn, register_id)
+
+
+def _poll_register_watch_folder_unlocked(conn, register_id: int) -> dict[str, Any]:
     from . import normalizer
 
     reg = conn.execute("SELECT * FROM pos_registers WHERE id = ?", (register_id,)).fetchone()

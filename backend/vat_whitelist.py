@@ -40,7 +40,10 @@ def normalize_bank_account(raw: str | None) -> str:
 
 def _resolve_date(date_str: str | None) -> str:
     if date_str and str(date_str).strip():
-        return date.fromisoformat(str(date_str).strip()[:10]).isoformat()
+        try:
+            return date.fromisoformat(str(date_str).strip()[:10]).isoformat()
+        except ValueError as exc:
+            raise db.InputError("Nieprawidłowy format daty (oczekiwano RRRR-MM-DD)") from exc
     return db.today().isoformat()
 
 

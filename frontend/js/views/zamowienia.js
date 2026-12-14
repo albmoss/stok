@@ -197,7 +197,9 @@ export default {
             const originKey = o.origin || (o.order_type === 'customer' ? 'customer' : 'manual');
             const origin = labelStatus(ORDER_ORIGIN, originKey);
             const orderStatusEl = o.status === 'sent'
-              ? statusBadge('deliveries', st.label)
+              ? (o.order_type === 'customer'
+                ? badge('Gotowe do odbioru', 'ok', 'package')
+                : statusBadge('deliveries', st.label))
               : o.status === 'received'
                 ? statusBadge('ok', st.label)
                 : badge(st.label, st.tone);

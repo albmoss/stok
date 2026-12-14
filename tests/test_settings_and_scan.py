@@ -128,7 +128,7 @@ def test_all_four_provider_builders_and_mocked_calls(clean_env, monkeypatch):
     o_url, o_headers, o_body = llm_providers.build_openai_request(
         "Extract",
         "sk-proj-openai-123456",
-        "gpt-6-luna",
+        "gpt-4o-mini",
         image_bytes=FAKE_JPEG,
         mime_type="image/jpeg",
     )

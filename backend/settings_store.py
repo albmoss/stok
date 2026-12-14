@@ -66,7 +66,7 @@ def detect_provider_from_key(raw: str) -> dict:
         return {
             "provider": "openai",
             "base_url": "",
-            "default_model": "gpt-6-luna",
+            "default_model": "gpt-4o-mini",
             "label": "OpenAI",
         }
     if lower.startswith("http://") or lower.startswith("https://"):

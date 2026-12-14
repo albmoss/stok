@@ -531,7 +531,40 @@ export default {
       const headers = p.headers || [];
       const rows = p.normalized_rows || p.sample_rows || [];
       const warnings = p.warnings || [];
-      const cols = rows.length ? Object.keys(rows[0]).slice(0, 8) : [];
+      const PREVIEW_COL_LABELS = {
+        sku: 'SKU',
+        ean: 'EAN',
+        plu: 'PLU',
+        name: 'Nazwa',
+        brand: 'Marka',
+        manufacturer: 'Producent',
+        variant_size: 'Wariant',
+        pack_size: 'Opak.',
+        category: 'Kategoria',
+        subcategory: 'Podkategoria',
+        unit: 'Jm',
+        stock_qty: 'Stan',
+        min_stock: 'Min.',
+        purchase_price: 'Zakup',
+        sell_price: 'Sprzedaż',
+        vat_rate: 'VAT %',
+        supplier_name: 'Dostawca',
+        receipt_no: 'Nr paragonu',
+        sold_at: 'Data',
+        register_code: 'Kasa',
+        payment_method: 'Płatność',
+        qty: 'Ilość',
+        unit_price: 'Cena',
+        doc_type: 'Typ',
+        doc_number: 'Nr dokumentu',
+        counterparty: 'Kontrahent',
+        issue_date: 'Data wyst.',
+        total_gross: 'Brutto'
+      };
+      const HIDDEN_PREVIEW_COLS = new Set(['sku_generated', 'row_index', 'line_index', 'raw_row']);
+      const cols = rows.length
+        ? Object.keys(rows[0]).filter((k) => !HIDDEN_PREVIEW_COLS.has(k)).slice(0, 8)
+        : [];
       const autoCatCount = Number(p.auto_categorized_count) || 0;
       const verifiedLlmCount = Number(p.verified_llm_count) || 0;
       const autoCats = rows.map((r) => r.category).filter((c) => c && c !== 'Inne' && c !== 'Bez kategorii');
@@ -684,11 +717,25 @@ export default {
               h(
                 'table',
                 { class: 'mini-table' },
-                h('thead', null, h('tr', null, cols.map((c) => h('th', null, c)))),
+                h('thead', null, h('tr', null, cols.map((c) => h('th', null, PREVIEW_COL_LABELS[c] || c)))),
                 h(
                   'tbody',
                   null,
-                  rows.slice(0, 8).map((r) => h('tr', null, cols.map((c) => h('td', null, r[c] == null ? '-' : String(r[c])))))
+                  rows.slice(0, 8).map((r) =>
+                    h(
+                      'tr',
+                      null,
+                      cols.map((c) => {
+                        const val = r[c];
+                        const text = val == null || val === ''
+                          ? '-'
+                          : typeof val === 'boolean'
+                            ? (val ? 'Tak' : 'Nie')
+                            : String(val);
+                        return h('td', null, text);
+                      })
+                    )
+                  )
                 )
               )
             ),

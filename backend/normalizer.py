@@ -1358,6 +1358,13 @@ def _commit_pos_sales(
                 continue
             head = lines[0]
             reg_id = register_id or reg_by_code.get(head["register_code"])
+            fiscal_no = f"FISC-{receipt_no}"
+            existing_sale = conn.execute(
+                "SELECT id FROM sales WHERE shop_id = ? AND (receipt_no = ? OR fiscal_number = ?) LIMIT 1",
+                (shop_id, receipt_no, fiscal_no),
+            ).fetchone()
+            if existing_sale is not None:
+                continue
             _, anomalies = db.create_sale(
                 conn,
                 shop_id,
@@ -1365,7 +1372,7 @@ def _commit_pos_sales(
                 payment_method=head["payment_method"],
                 sold_at=head["sold_at"],
                 register_id=reg_id,
-                fiscal_number=f"FISC-{receipt_no}",
+                fiscal_number=fiscal_no,
                 cashier_name=head["cashier_name"],
                 source="pos_import",
                 receipt_no=receipt_no,

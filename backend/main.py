@@ -1,16 +1,17 @@
 import mimetypes
+import secrets
 import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
 import uvicorn
-from fastapi import APIRouter, Depends, FastAPI, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from . import accounting, categorizer, db, external_api, forecast, ksef, llm_providers, normalizer, outbox, pos_connector, queries, samples, scanner, settings_store, vat_whitelist
-from .config import DEFAULT_ENV_PATH, FRONTEND_DIR, get_settings, resolve_env_path
+from .config import FRONTEND_DIR, get_settings, resolve_env_path
 from .schemas import (
     ApiKeyCreate,
     ApiKeyUpdate,
@@ -67,7 +68,26 @@ for _type, _ext in (
 
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 
-api = APIRouter(prefix="/api")
+def require_local_or_admin(request: Request) -> None:
+    path = request.url.path
+    if path.startswith("/api/pos/registers/") and (path.endswith("/webhook") or path.endswith("/sync-batch")):
+        return
+    if path == "/api/health":
+        return
+    client_host = request.client.host if request.client else ""
+    if client_host in ("", "testclient") or external_api.is_local_host(client_host):
+        return
+    admin_token = get_settings().admin_token
+    supplied = (request.headers.get("x-admin-token") or "").strip()
+    if admin_token and supplied and secrets.compare_digest(supplied, admin_token):
+        return
+    raise HTTPException(
+        status_code=403,
+        detail="Panel administracyjny jest dostępny lokalnie. Zewnętrzne integracje używają /api/v1 z kluczem API.",
+    )
+
+
+api = APIRouter(prefix="/api", dependencies=[Depends(require_local_or_admin)])
 
 
 def get_conn(request: Request):
@@ -479,7 +499,7 @@ def pos_register_webhook(register_id: int, body: PosWebhookReceiptIn, request: R
         raise db.NotFoundError(f"Kasa {register_id} nie istnieje")
     expected = (row["webhook_token"] or "").strip()
     provided = (request.headers.get("X-POS-Token") or "").strip()
-    if expected and provided and provided != expected:
+    if expected and (not provided or not secrets.compare_digest(provided, expected)):
         return JSONResponse(status_code=401, content={"detail": "Nieprawidłowy token webhooka kasy (X-POS-Token)"})
     try:
         out = pos_connector.ingest_webhook_receipt(conn, register_id, body.model_dump())
@@ -495,8 +515,8 @@ def pos_register_sync_batch(register_id: int, body: PosWebhookBatchIn, request: 
     if row is None:
         raise db.NotFoundError(f"Kasa {register_id} nie istnieje")
     expected = (row["webhook_token"] or "").strip()
-    supplied = (request.headers.get("x-pos-token") or request.query_params.get("token") or "").strip()
-    if expected and supplied != expected:
+    supplied = (request.headers.get("x-pos-token") or "").strip()
+    if expected and (not supplied or not secrets.compare_digest(supplied, expected)):
         return JSONResponse(status_code=401, content={"detail": "Nieprawidłowy token webhooka kasy (X-POS-Token)"})
     out = pos_connector.ingest_webhook_batch(conn, register_id, [r.model_dump() for r in body.receipts])
     _wake_outbox(request)
@@ -786,6 +806,15 @@ async def ksef_upload_offline_cert(request: Request):
 
 @api.delete("/ksef/offline-cert")
 def ksef_delete_offline_cert(request: Request):
+    cfg = get_settings()
+    for raw_path in (cfg.ksef_offline_cert_path, cfg.ksef_offline_key_path):
+        if raw_path:
+            p = Path(raw_path)
+            if p.is_file() and (request.app.state.db_path.parent / "certs").resolve() in p.resolve().parents:
+                try:
+                    p.unlink()
+                except OSError:
+                    pass
     settings_store.update_env_file(
         request.app.state.env_path,
         {},

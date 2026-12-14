@@ -3,7 +3,7 @@ import { icon } from '../icons.js';
 import { api } from '../api.js';
 import { navigateTo } from '../store.js';
 import { badge, statPill, pageHeader, shopTag, supplierAvatar, emptyState } from '../ui.js';
-import { openOrderModal } from '../modals.js';
+import { openOrderModal, openSupplierOrRepModal } from '../modals.js';
 
 const state = {
   q: '',
@@ -241,6 +241,14 @@ export default {
           value: fmt.num(totalReps),
           label: fmt.plural(totalReps, 'przedstawiciel', 'przedstawicieli', 'przedstawicieli')
         })
+      ],
+      actions: [
+        h(
+          'button',
+          { type: 'button', class: 'btn btn-primary btn-sm', onclick: () => openSupplierOrRepModal() },
+          icon('plus', 14),
+          'Nowy dostawca'
+        )
       ]
     });
 

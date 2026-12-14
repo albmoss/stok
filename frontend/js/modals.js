@@ -223,7 +223,15 @@ function createOrderMessageEditor({ getContext, initialSubject = null, initialBo
     )
   );
 
-  return { el, syncFromContext };
+  return {
+    el,
+    syncFromContext,
+    getValues: () => ({
+      format,
+      subject: subjectInput.value || '',
+      body: bodyArea.value || ''
+    })
+  };
 }
 
 let settingsModalHandle = null;
@@ -1680,7 +1688,7 @@ export async function openOrderModal({
             }
           },
           icon('mail', 13),
-          ' Wiadomość (mail / SMS)'
+          'Wiadomość (mail / SMS)'
         )
       )
     );
@@ -4032,7 +4040,7 @@ export async function openSupplierOrRepModal() {
           sup.vat_status &&
             h(
               'div',
-              { class: 'field full' },
+              { class: 'field field-full' },
               h(
                 'div',
                 { class: 'chip-group' },
@@ -4045,8 +4053,8 @@ export async function openSupplierOrRepModal() {
           field('E-mail', h('input', { type: 'email', class: 'input', value: sup.email, oninput: (e) => { sup.email = e.target.value; } })),
           field('Numer konta bankowego', h('input', { type: 'text', class: 'input', placeholder: '26 cyfr (z Białej Listy)', value: sup.bank_account, oninput: (e) => { sup.bank_account = e.target.value; } }), true),
           field('Adres', h('input', { type: 'text', class: 'input', value: sup.address, oninput: (e) => { sup.address = e.target.value; } }), true),
-          field('Godzina graniczna', h('input', { type: 'text', class: 'input', value: sup.cutoff_hour, oninput: (e) => { sup.cutoff_hour = e.target.value; } })),
           field('Dni dostaw', daysPicker.el, true),
+          field('Godzina graniczna', h('input', { type: 'text', class: 'input', value: sup.cutoff_hour, oninput: (e) => { sup.cutoff_hour = e.target.value; } })),
           field('Czas dostawy (dni)', h('input', { type: 'number', class: 'input', min: '0', value: String(sup.lead_time_days), oninput: (e) => { sup.lead_time_days = e.target.value; } })),
           field('Termin płatności (dni)', h('input', { type: 'number', class: 'input', min: '0', value: String(sup.payment_terms_days), oninput: (e) => { sup.payment_terms_days = e.target.value; } })),
           buildOptionalMinOrderField(sup),
@@ -4805,7 +4813,7 @@ export async function openKsefModal() {
         const fd = new FormData();
         fd.append('file', f);
         fd.append('doc_type', 'purchase');
-        const res = await api.postForm('/ksef/import-xml', fd);
+        const res = await api.post('/ksef/import-xml', fd);
         emit('data-changed');
         const msg = res?.duplicate
           ? 'Ta faktura KSeF jest już w bazie'

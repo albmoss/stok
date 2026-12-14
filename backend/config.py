@@ -12,7 +12,7 @@ DEFAULT_ENV_PATH = ROOT_DIR / ".env"
 VALID_LLM_PROVIDERS = ("none", "auto", "gemini", "anthropic", "openai", "custom")
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
 DEFAULT_ANTHROPIC_MODEL = "claude-haiku-4-5"
-DEFAULT_OPENAI_MODEL = "gpt-6-luna"
+DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
 DEFAULT_CUSTOM_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_CUSTOM_MODEL = ""
 
@@ -61,6 +61,7 @@ class Settings:
     payment_api_key: str
     pos_webhook_secret: str
     external_api_enabled: bool = False
+    admin_token: str = ""
 
 
 def _env(name: str, default: str = "") -> str:
@@ -175,4 +176,5 @@ def get_settings() -> Settings:
         payment_api_key=_env("PAYMENT_API_KEY", ""),
         pos_webhook_secret=_env("POS_WEBHOOK_SECRET", ""),
         external_api_enabled=external_api_enabled,
+        admin_token=_env("STOK_ADMIN_TOKEN", ""),
     )

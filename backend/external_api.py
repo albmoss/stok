@@ -21,6 +21,11 @@ SCOPE_DEFS: tuple[dict[str, str], ...] = (
     {"id": "write:pos", "label": "Zapis paragonu POS", "method": "POST", "path": "/api/v1/pos/receipt"},
 )
 
+ENDPOINT_DEFS: tuple[dict[str, str], ...] = (
+    *SCOPE_DEFS,
+    {"id": "write:pos", "label": "Wsadowy sync offline POS", "method": "POST", "path": "/api/v1/pos/sync-batch"},
+)
+
 VALID_SCOPE_IDS = {s["id"] for s in SCOPE_DEFS}
 
 v1_router = APIRouter(prefix="/api/v1", tags=["External API v1"])
@@ -59,6 +64,7 @@ def external_api_status(settings: Settings | None = None) -> dict[str, Any]:
         ),
         "enable_hint": "STOK_HOST=0.0.0.0 lub STOK_EXTERNAL_API_ENABLED=1",
         "scopes": list(SCOPE_DEFS),
+        "endpoints": list(ENDPOINT_DEFS),
     }
 
 
@@ -238,6 +244,23 @@ def v1_suppliers(
     return {"shop_ids": sids, **data}
 
 
+def _resolve_register_id(conn: sqlite3.Connection, sids: list[int], register_id: int | None) -> int:
+    if register_id is not None:
+        reg = conn.execute("SELECT id, shop_id FROM pos_registers WHERE id = ?", (int(register_id),)).fetchone()
+        if reg is None:
+            raise HTTPException(status_code=404, detail="Kasa POS nie istnieje")
+        if int(reg["shop_id"]) not in sids:
+            raise HTTPException(status_code=403, detail="Kasa POS nie należy do dozwolonego sklepu")
+        return int(register_id)
+    reg = conn.execute(
+        f"SELECT id FROM pos_registers WHERE shop_id IN ({','.join('?' for _ in sids)}) ORDER BY id LIMIT 1",
+        sids,
+    ).fetchone()
+    if reg is None:
+        raise HTTPException(status_code=404, detail="Brak skonfigurowanej kasy POS w sklepie")
+    return int(reg["id"])
+
+
 @v1_router.post("/pos/receipt", status_code=201)
 def v1_pos_receipt(
     body: PosWebhookReceiptIn,
@@ -248,23 +271,16 @@ def v1_pos_receipt(
 ):
     key_rec = authenticate_v1(request, conn, required_scope="write:pos")
     sids = _resolve_shop_ids(conn, key_rec, shop_id)
-    target_reg_id = register_id
-    if target_reg_id is not None:
-        reg = conn.execute("SELECT id, shop_id FROM pos_registers WHERE id = ?", (int(target_reg_id),)).fetchone()
-        if reg is None:
-            raise HTTPException(status_code=404, detail="Kasa POS nie istnieje")
-        if int(reg["shop_id"]) not in sids:
-            raise HTTPException(status_code=403, detail="Kasa POS nie należy do dozwolonego sklepu")
-    else:
-        reg = conn.execute(
-            f"SELECT id FROM pos_registers WHERE shop_id IN ({','.join('?' for _ in sids)}) ORDER BY id LIMIT 1",
-            sids,
-        ).fetchone()
-        if reg is None:
-            raise HTTPException(status_code=404, detail="Brak skonfigurowanej kasy POS w sklepie")
-        target_reg_id = int(reg["id"])
-    res = pos_connector.ingest_webhook_receipt(conn, target_reg_id, body.model_dump())
-    return JSONResponse(status_code=201, content=res)
+    target_reg_id = _resolve_register_id(conn, sids, register_id)
+    try:
+        res = pos_connector.ingest_webhook_receipt(conn, target_reg_id, body.model_dump())
+    except ValueError as exc:
+        raise db.InputError(str(exc)) from exc
+    if not res.get("duplicate"):
+        worker = getattr(request.app.state, "outbox_worker", None)
+        if worker is not None:
+            worker.wake()
+    return JSONResponse(status_code=200 if res.get("duplicate") else 201, content=res)
 
 
 @v1_router.post("/pos/sync-batch")
@@ -277,19 +293,10 @@ def v1_pos_sync_batch(
 ):
     key_rec = authenticate_v1(request, conn, required_scope="write:pos")
     sids = _resolve_shop_ids(conn, key_rec, shop_id)
-    target_reg_id = register_id
-    if target_reg_id is not None:
-        reg = conn.execute("SELECT id, shop_id FROM pos_registers WHERE id = ?", (int(target_reg_id),)).fetchone()
-        if reg is None:
-            raise HTTPException(status_code=404, detail="Kasa POS nie istnieje")
-        if int(reg["shop_id"]) not in sids:
-            raise HTTPException(status_code=403, detail="Kasa POS nie należy do dozwolonego sklepu")
-    else:
-        reg = conn.execute(
-            f"SELECT id FROM pos_registers WHERE shop_id IN ({','.join('?' for _ in sids)}) ORDER BY id LIMIT 1",
-            sids,
-        ).fetchone()
-        if reg is None:
-            raise HTTPException(status_code=404, detail="Brak skonfigurowanej kasy POS w sklepie")
-        target_reg_id = int(reg["id"])
-    return pos_connector.ingest_webhook_batch(conn, target_reg_id, [r.model_dump() for r in body.receipts])
+    target_reg_id = _resolve_register_id(conn, sids, register_id)
+    res = pos_connector.ingest_webhook_batch(conn, target_reg_id, [r.model_dump() for r in body.receipts])
+    if res.get("imported"):
+        worker = getattr(request.app.state, "outbox_worker", None)
+        if worker is not None:
+            worker.wake()
+    return res

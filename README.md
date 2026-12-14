@@ -1,43 +1,55 @@
 # Stok
 
-Local-first operations panel for small and medium retail shops. Unifies multi-location stock, suppliers and sales reps, batch purchase orders, confirmable goods receipts (PZ), POS registers and sales, invoices (FZ, FS, returns), and imports from Polish retail systems into one database.
+Lokalny panel operacyjny (dashboard) dla małych i średnich sklepów stacjonarnych.
 
-The interface is in Polish. Sample shops and export files use made-up data.
+## Jaki problem rozwiązuje i dla kogo
 
-## Quick start
+Dla właścicieli i kierowników małych sklepów (spożywczych, wielobranżowych, dom i ogród), którzy nie mają czasu codziennie skakać między programem magazynowym, raportami z kasy, fakturami, KSeF-em, księgowością i ręcznymi zamówieniami.
 
-Requires [uv](https://docs.astral.sh/uv/) and Python 3.12+.
+Stok zbiera te codzienne rzeczy w jednym miejscu. Porządkuje magazyn, sprzedaż, dostawy i biurokrację (KSeF, Biała Lista VAT, eksport dla księgowości), oszczędza czas i tworzy wspólną bazę sklepu, pod którą łatwo podpinać kolejne narzędzia AI.
+
+## Jak uruchomić
+
+Wymagany jest Python 3.12+ oraz `uv`. Aplikacja nie wymaga zakładania kont ani kluczy API.
 
 ```bash
 uv run stok
 ```
 
-Open `http://127.0.0.1:8000`. The first run creates `data/stok.db` and loads two sample shops:
+Panel działa pod adresem `http://127.0.0.1:8000`. Przy pierwszym starcie ładują się dwa syntetyczne sklepy (spożywczy 520 produktów oraz dom i ogród 1050 produktów), a w `data/samples/` leżą przykładowe pliki eksportu do przetestowania importu (CSV z PC-Market, JSON z Subiekta, `.epp`, raport kasowy, `JPK_MAG`, faktura `KSeF`).
 
-- **Delikatesy Zielony Róg**: 520 grocery SKUs, 14 categories, 10 suppliers, 12 sales reps, 2 POS registers, 30 days of sales, 14 invoices.
-- **Dom i Ogród Kwadrat**: 1,050 home and garden SKUs, 12 categories, 12 suppliers, 14 sales reps, 2 POS registers, 30 days of sales, 16 invoices.
+Domyślnie wszystko działa lokalnie bez klucza API (wzór konfiguracji jest w `.env.example`). Wklejenie własnego klucza w Ustawieniach odblokowuje dwie dodatkowe opcje: przypisywanie kategorii nieznanym produktom oraz odczyt faktur ze zdjęcia lub PDF. Wynik modelu jest sprawdzany przez kod i pokazany użytkownikowi przed zapisaniem.
 
-You can switch between individual locations or combine multiple shops in one view from the top-left selector.
-
-## Data storage
-
-Stok stores everything in a single local SQLite file (`data/stok.db`) in WAL mode with an FTS5 full-text search index and an internal transactional outbox table, giving ACID stock integrity, sub-10 ms search across thousands of products, and async background jobs without installing PostgreSQL, Redis, or RabbitMQ.
-
-## Key features
-
-- **Quick actions and shop switcher**: create new shops from the top-left switcher (empty, from a file import, or from a sample), jump straight into daily tasks from the `Pulpit` quick-access bar, and use one `+ Dodaj` launcher for every creation flow.
-- **Catalog and stock (`Magazyn`)**: brands, manufacturers, variant sizes, pack sizes, multiple suppliers per product, custom user categories with icons, searchable dropdowns built for thousands of entries, human-readable stock runway labels, FTS5 search, server-side pagination, and bulk multi-supplier ordering.
-- **Stepped ordering (`Zamówienia`) and suppliers (`Dostawcy`)**: refill proposals grouped by supplier with clear explanation of how quantities and minimum thresholds are calculated, weekday pill pickers for delivery and rep visit days, stepped multi-supplier order review (`Zamówienie 1 z N`), and editable email or SMS order messages with one-click copy and `mailto:`.
-- **Confirmable deliveries (`Dostawy`)**: every PZ receipt (from a supplier order or a purchase invoice) opens a confirmation dialog with editable delivered quantities before changing stock, with paginated PZ history.
-- **POS registers and sales (`Sprzedaż`)**: multi-register tracking, 7/14/30/90 day sales windows, interactive clickable sales chart with daily breakdown (revenue, receipts, average basket, payment methods, top products, and receipt drilldown), and daily POS CSV/JSON import with Polish variable-weight EAN-13 (`21-29`) parsing.
-- **Invoices and returns (`Faktury`)**: compact expandable rows for FZ, FS, and FK documents with search by number, counterparty, NIP, or KSeF, per-rate VAT breakdown (5%, 8%, 23%), and confirmable FZ-to-PZ stock receiving.
-- **Universal importer (`Import`)**: auto-detects PC-Market/Small Business CSV (`cp1250`, `;`), Subiekt/BaseLinker JSON, InsERT Subiekt `.epp` (EDI++), POS receipts, and `JPK_MAG` XML (`PZ`, `WZ`, `RW`). Incomplete or messy files surface an inline review list (`Pozycje wymagające decyzji`) where missing names, prices, categories, or SKUs can be fixed or skipped before commit. Five synthetic sample files live in `data/samples/`.
-- **Overlay API settings and document photo scan (`Ustawienia`)**: runs completely without API keys by default. The gear icon opens settings over the current view with a single key field that auto-detects Google Gemini, Anthropic Claude, OpenAI, OpenRouter, xAI, Groq, or custom endpoints (saved only to local gitignored `.env`).
-
-## Tests
-
-Focused behavioral tests (25 passing) cover stock ledger invariants, multi-shop scope, shop creation, dynamic categories, sales day drilldown, multi-supplier links, confirmable partial PZ receiving, all five import formats plus messy/incomplete catalog edge cases, deterministic and code-verified LLM categorization, API key auto-detection, universal provider request builders, FTS5 search at 1,050-SKU scale, and outbox processing:
+Testy:
 
 ```bash
 uv run pytest
 ```
+
+Ponad 30 testów sprawdza najbardziej wrażliwe miejsca: zmiany stanów i przyjęcia dostaw, import niekompletnych plików, kategoryzację, wyszukiwanie oraz obsługę KSeF, Białej Listy VAT, eksportu księgowego i kasy POS.
+
+## Najważniejsze decyzje, alternatywy i zmiany w trakcie pracy
+
+Dane siedzą w jednym lokalnym pliku SQLite (`data/stok.db`), żeby aplikacja startowała jedną komendą bez stawiania osobnego serwera bazy, a jednocześnie pilnowała spójności stanów lepiej niż zwykłe pliki JSON.
+
+Backend jest w Pythonie (FastAPI), a frontend w czystym HTML, CSS i JavaScript, żeby uniknąć Node.js i osobnego budowania.
+
+Propozycje zamówień liczą się z prostej średniej sprzedaży z ostatnich 7 i 30 dni (z większą wagą dla ostatniego tygodnia), z uwzględnieniem czasu dostawy, towaru już zamówionego i krótszego zapasu dla świeżych produktów. Obok każdej pozycji panel pokazuje, skąd wzięła się ta liczba.
+
+Projekt zaczął się od prostego widoku jednego sklepu. W trakcie pracy doszły kolejne rzeczy wynikające z testowania na większej liczbie produktów: kilka sklepów naraz, wielu dostawców dla jednego produktu, ręczne potwierdzanie realnej ilości przy odbiorze dostawy (PZ), poprawianie błędnych wierszy przy imporcie oraz obsługa biurokracji (KSeF, Biała Lista VAT, księgowość, POS).
+
+## Gdzie agent się pomylił i jak to wyszło
+
+Przy zapisywaniu ustawień aplikacja potrafiła ignorować ścieżkę do pliku `.env`, a przy ponownym imporcie plików bez kodów SKU automatyczne numery wchodziły w konflikt i nadpisywały wcześniejsze produkty. Wyszło to podczas ręcznego testowania i zostało zabezpieczone testami.
+
+Pierwsze wersje interfejsu były też przeładowane i rozjeżdżały się z backendem (brakowało np. prostego przycisku przyjęcia towaru prosto przy fakturze, a przy ukrytych elementach pojawiały się błędne etykiety). Po przeklikaniu panelu na żywo trzeba było uprościć ekrany i dopasować frontend do backendu.
+
+## Czego nie zrobiono i co dalej
+
+Główny kolejny krok to własny asystent (agent AI), z którym przedsiębiorca może pisać albo rozmawiać. Taki agent pracowałby bezpośrednio na bazie sklepu w panelu: obsługiwałby codzienne rzeczy za właściciela, sprawdzał braki, przygotowywał zamówienia i podsumowania.
+
+Poza asystentem AI brakuje jeszcze automatycznej wysyłki zamówień mailem i SMS-em (teraz panel generuje gotową treść) oraz kont i ról użytkowników (właściciel, kasjer, magazynier).
+
+## Prezentacja rozwiązania
+
+Krótki opis założeń i działania aplikacji z diagramami: [opis_rozwiazania.md](opis_rozwiazania.md).
