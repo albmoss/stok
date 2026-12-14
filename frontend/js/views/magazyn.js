@@ -1,4 +1,4 @@
-import { h, fmt, debounce, toNum } from '../dom.js';
+import { h, mount, fmt, debounce, toNum } from '../dom.js';
 import { icon, categoryIcon } from '../icons.js';
 import { api, qs } from '../api.js';
 import { consumeIntent, emit } from '../store.js';
@@ -120,7 +120,8 @@ export default {
         { v: 'out', l: 'Brak' },
         { v: 'uncategorized', l: uncatCount > 0 ? `Bez kategorii (${uncatCount})` : 'Bez kategorii' }
       ];
-      statusChips.replaceChildren(
+      mount(
+        statusChips,
         ...defs.map((d) =>
           h(
             'button',
@@ -504,7 +505,8 @@ export default {
         );
 
         const uncat = Number(data?.uncategorized_count) || 0;
-        pulseEl.replaceChildren(
+        mount(
+          pulseEl,
           h('span', { class: 'pulse-item' }, h('strong', null, fmt.num(data?.total ?? 0)), 'pozycji w widoku'),
           uncat > 0 && h('span', { class: 'pulse-item tone-warn' }, h('strong', null, fmt.num(uncat)), 'bez kategorii')
         );

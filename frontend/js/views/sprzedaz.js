@@ -1,4 +1,4 @@
-import { h, fmt, debounce } from '../dom.js';
+import { h, mount, fmt, debounce } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, qs } from '../api.js';
 import { consumeIntent } from '../store.js';
@@ -207,7 +207,8 @@ export default {
         const salesByDay = res?.sales_by_day || [];
         const activeReg = registers.find((r) => String(r.id) === String(state.register_id));
 
-        pulseEl.replaceChildren(
+        mount(
+          pulseEl,
           h('span', { class: 'pulse-item' }, h('strong', null, fmt.moneyWhole(summary.total_pln ?? 0)), `utarg (${state.days} dni)`),
           h('span', { class: 'pulse-item' }, h('strong', null, fmt.num(summary.count ?? total)), 'paragonów'),
           h('span', { class: 'pulse-item' }, 'śr. koszyk:', h('strong', null, fmt.money(summary.avg_basket_pln ?? 0))),
@@ -337,7 +338,7 @@ export default {
             )
           : null;
 
-        receiptsSlot.replaceChildren(list, pager);
+        mount(receiptsSlot, list, pager);
       } catch (err) {
         if (token !== fetchToken) return;
         receiptsSlot.replaceChildren(errorState(err, loadSales));

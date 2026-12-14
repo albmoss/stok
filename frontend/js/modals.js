@@ -1,4 +1,4 @@
-import { h, fmt, isoDate, addDays, round2, toNum } from './dom.js';
+import { h, mount, fmt, isoDate, addDays, round2, toNum } from './dom.js';
 import { icon } from './icons.js';
 import { api, qs } from './api.js';
 import { store, emit, navigateTo, isMultiShop, selectedShops } from './store.js';
@@ -98,14 +98,74 @@ export function openScanDocumentModal({ defaultKind = 'auto', onApply = null, ta
     previewUrl: null,
     busy: false,
     result: null,
-    error: null
+    error: null,
+    settings: null
   };
 
+  const statusSlot = h('div');
   const kindsWrap = h('div', { class: 'chip-group' });
   const dropSlot = h('div');
   const actionsSlot = h('div');
   const resultSlot = h('div');
   const footerSlot = h('div', { class: 'modal-foot-right' });
+
+  function paintModeNotice() {
+    const s = state.settings;
+    if (!s) {
+      statusSlot.replaceChildren();
+      return;
+    }
+    const keyless = Boolean(s.keyless_mode) || !s.active_provider || s.active_provider === 'none';
+    if (keyless) {
+      if (state.result?.requires_api_key) {
+        statusSlot.replaceChildren();
+        return;
+      }
+      mount(
+        statusSlot,
+        h(
+          'div',
+          { class: 'scan-mode-strip' },
+          h(
+            'div',
+            { class: 'chip-group' },
+            badge('Tryb lokalny (bez klucza)', 'ok', 'key'),
+            h('span', { class: 'line-row-sub' }, 'Odczyt prawdziwych zdjęć wymaga klucza API. Symulacja działa bez klucza.')
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn btn-ghost btn-sm',
+              onclick: () => {
+                close();
+                navigateTo('ustawienia');
+              }
+            },
+            icon('settings', 13),
+            'Ustawienia'
+          )
+        )
+      );
+      return;
+    }
+    const provLabels = { gemini: 'Gemini', anthropic: 'Anthropic', openai: 'OpenAI', custom: 'Własny' };
+    const provName = provLabels[s.active_provider] || s.active_provider;
+    mount(
+      statusSlot,
+      h(
+        'div',
+        { class: 'scan-mode-strip' },
+        h(
+          'div',
+          { class: 'chip-group' },
+          badge(`Vision: ${provName}`, 'accent', 'zap'),
+          s.active_model && badge(s.active_model, 'neutral')
+        ),
+        h('span', { class: 'line-row-sub' }, 'Gotowe do odczytu zdjęć i PDF')
+      )
+    );
+  }
 
   function revokePreview() {
     if (state.previewUrl) {
@@ -348,7 +408,8 @@ export function openScanDocumentModal({ defaultKind = 'auto', onApply = null, ta
       return;
     }
     const showPzAlt = !onApply && targetForm !== 'pz' && (ext.doc_kind === 'order' || (ext.doc_kind === 'invoice' && ext.doc_type === 'purchase'));
-    footerSlot.replaceChildren(
+    mount(
+      footerSlot,
       h('button', { type: 'button', class: 'btn', onclick: () => close() }, 'Zamknij'),
       showPzAlt &&
         h(
@@ -368,6 +429,7 @@ export function openScanDocumentModal({ defaultKind = 'auto', onApply = null, ta
 
   function paintResult() {
     paintFooter();
+    paintModeNotice();
     if (state.busy) {
       resultSlot.replaceChildren(
         h('div', { class: 'loading-state', style: { padding: '22px' } }, h('div', { class: 'spinner' }), h('span', null, 'Odczytywanie pozycji z dokumentu...'))
@@ -526,6 +588,7 @@ export function openScanDocumentModal({ defaultKind = 'auto', onApply = null, ta
       'div',
       { class: 'view', style: { gap: '14px' } },
       fileInput,
+      statusSlot,
       field('Rodzaj dokumentu', kindsWrap),
       dropSlot,
       actionsSlot,
@@ -534,6 +597,11 @@ export function openScanDocumentModal({ defaultKind = 'auto', onApply = null, ta
     footer: footerSlot,
     onClose: revokePreview
   });
+
+  api.get('/settings').then((cfg) => {
+    state.settings = cfg;
+    paintModeNotice();
+  }).catch(() => {});
 }
 
 function shopPickerField(selectedId, onChange) {
@@ -1106,7 +1174,8 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
         h('option', { value: '' }, 'Brak przedstawiciela'),
         reps.map((r) => h('option', { value: String(r.id), selected: String(r.id) === String(state.salesRepId) }, `${r.full_name}${r.phone ? ` (${r.phone})` : ''}`))
       );
-      headerFields.replaceChildren(
+      mount(
+        headerFields,
         shopFld,
         field('Dostawca', supSelect),
         field('Przedstawiciel', repSelect),
@@ -1114,7 +1183,8 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
         field('Uwagi', h('input', { type: 'text', class: 'input', placeholder: 'Opcjonalne uwagi', value: state.notes, oninput: (e) => { state.notes = e.target.value; } }))
       );
     } else {
-      headerFields.replaceChildren(
+      mount(
+        headerFields,
         shopFld,
         field('Klient', h('input', { type: 'text', class: 'input', placeholder: 'Nazwa klienta lub firmy', value: state.counterpartyName, oninput: (e) => { state.counterpartyName = e.target.value; } })),
         field('Termin realizacji', h('input', { type: 'date', class: 'input', value: state.expectedDate, onchange: (e) => { state.expectedDate = e.target.value; } })),
@@ -1521,7 +1591,8 @@ export async function openProductModal(product = null, { categories = [], suppli
       value: '2'
     });
 
-    extraSupWrap.replaceChildren(
+    mount(
+      extraSupWrap,
       h('div', { class: 'field-label' }, 'Dodatkowi dostawcy (opcjonalnie)'),
       extraSuppliers.length > 0 &&
         h(
@@ -1756,7 +1827,8 @@ export function openAutoCategorizeModal() {
       const breakdown = res?.breakdown || [];
       const samples = res?.samples || [];
       applyBtn.disabled = count === 0;
-      content.replaceChildren(
+      mount(
+        content,
         h(
           'div',
           { class: 'summary-strip' },

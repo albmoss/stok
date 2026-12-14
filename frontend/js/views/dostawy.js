@@ -1,4 +1,4 @@
-import { h, fmt, debounce } from '../dom.js';
+import { h, mount, fmt, debounce } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, qs } from '../api.js';
 import { badge, shopTag, emptyState, loadingState, errorState, paginationBar } from '../ui.js';
@@ -188,7 +188,7 @@ export default {
             )
           : null;
 
-        historySlot.replaceChildren(list, pager);
+        mount(historySlot, list, pager);
       } catch (err) {
         if (token !== fetchToken) return;
         historySlot.replaceChildren(errorState(err, loadReceipts));
@@ -248,7 +248,7 @@ export default {
     );
 
     paintPulse(0);
-    root.replaceChildren(head, openSection, historySection);
+    mount(root, head, openSection, historySection);
     await loadReceipts();
   }
 };

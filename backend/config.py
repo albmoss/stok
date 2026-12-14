@@ -16,7 +16,16 @@ DEFAULT_OPENAI_MODEL = "gpt-6-luna"
 DEFAULT_CUSTOM_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_CUSTOM_MODEL = ""
 
-load_dotenv(DEFAULT_ENV_PATH, override=False)
+
+def resolve_env_path() -> Path:
+    raw = os.environ.get("STOK_ENV_PATH", "").strip()
+    if not raw:
+        return DEFAULT_ENV_PATH
+    path = Path(raw)
+    return path if path.is_absolute() else ROOT_DIR / path
+
+
+load_dotenv(resolve_env_path(), override=False)
 
 
 @dataclass(frozen=True)

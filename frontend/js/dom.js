@@ -46,6 +46,12 @@ export function s(tag, props, ...kids) {
   return build(document.createElementNS(SVG_NS, tag), props, kids, true);
 }
 
+export function mount(el, ...kids) {
+  el.textContent = '';
+  append(el, kids);
+  return el;
+}
+
 const plnFmt = new Intl.NumberFormat('pl-PL', { style: 'currency', currency: 'PLN', minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' });
 const plnWholeFmt = new Intl.NumberFormat('pl-PL', { style: 'currency', currency: 'PLN', maximumFractionDigits: 0, useGrouping: 'always' });
 const numFmt = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 2, useGrouping: 'always' });

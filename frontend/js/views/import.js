@@ -1,4 +1,4 @@
-import { h, fmt } from '../dom.js';
+import { h, mount, fmt } from '../dom.js';
 import { icon } from '../icons.js';
 import { api } from '../api.js';
 import { store, emit, navigateTo, isMultiShop, selectedShops } from '../store.js';
@@ -495,6 +495,6 @@ export default {
     paintResult();
     paintEvents(eventsRes);
 
-    root.replaceChildren(head, stepperSlot, samplePills, dropzone, previewSlot, resultSlot, eventsSlot);
+    mount(root, head, stepperSlot, samplePills, dropzone, previewSlot, resultSlot, eventsSlot);
   }
 };

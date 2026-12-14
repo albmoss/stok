@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from . import categorizer, db, forecast, llm_providers, normalizer, outbox, queries, samples, scanner, settings_store
-from .config import DEFAULT_ENV_PATH, FRONTEND_DIR, get_settings
+from .config import DEFAULT_ENV_PATH, FRONTEND_DIR, get_settings, resolve_env_path
 from .schemas import (
     AutoCategorizeRequest,
     BulkCategoryRequest,
@@ -666,7 +666,7 @@ def create_app(
     app = FastAPI(title="Stok", version="0.3.0", lifespan=lifespan)
     app.state.db_path = path
     app.state.frontend_dir = Path(frontend_dir) if frontend_dir else FRONTEND_DIR
-    app.state.env_path = Path(env_path) if env_path else DEFAULT_ENV_PATH
+    app.state.env_path = Path(env_path) if env_path else resolve_env_path()
     app.state.outbox_worker = worker
     app.add_exception_handler(db.NotFoundError, _error(404))
     app.add_exception_handler(db.ConflictError, _error(409))

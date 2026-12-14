@@ -1,4 +1,4 @@
-import { h, fmt, debounce } from '../dom.js';
+import { h, mount, fmt, debounce } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, qs } from '../api.js';
 import { consumeIntent, emit } from '../store.js';
@@ -140,7 +140,8 @@ export default {
           invoices.filter((i) => i.status === 'unpaid' || i.status === 'overdue').reduce((s, i) => s + (Number(i.total_gross) || 0), 0);
         const overdueCount = Number(summary?.overdue_count || 0);
 
-        pulseEl.replaceChildren(
+        mount(
+          pulseEl,
           h('span', { class: 'pulse-item' }, h('strong', null, fmt.num(summary?.total_count ?? total)), 'dokumentów'),
           unpaidGross > 0 && h('span', { class: 'pulse-item tone-warn' }, 'do zapłaty:', h('strong', null, fmt.money(unpaidGross))),
           overdueCount > 0 && h('span', { class: 'pulse-item tone-crit' }, h('strong', null, fmt.num(overdueCount)), 'po terminie')
@@ -181,14 +182,29 @@ export default {
                   inv.linked_receipt_id && badge(`Powiązane PZ #${inv.linked_receipt_id}`, 'ok')
                 ),
                 h(
-                  'button',
-                  {
-                    type: 'button',
-                    class: ['btn', 'btn-sm', inv.accounting_exported ? 'btn-soft' : 'btn-ghost'],
-                    onclick: () => patchInvoice(inv, { accounting_exported: !inv.accounting_exported }, inv.accounting_exported ? 'Cofnięto eksport do księgowości' : 'Oznaczono dla księgowości')
-                  },
-                  inv.accounting_exported ? icon('check', 13) : icon('file', 13),
-                  'Księgowość'
+                  'div',
+                  { class: 'chip-group' },
+                  canReceivePz &&
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        class: 'btn btn-soft btn-sm',
+                        onclick: () => openConfirmInvoiceReceiveModal(inv)
+                      },
+                      icon('inbox', 13),
+                      'Przyjmij towar (PZ)'
+                    ),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      class: ['btn', 'btn-sm', inv.accounting_exported ? 'btn-soft' : 'btn-ghost'],
+                      onclick: () => patchInvoice(inv, { accounting_exported: !inv.accounting_exported }, inv.accounting_exported ? 'Cofnięto eksport do księgowości' : 'Oznaczono dla księgowości')
+                    },
+                    inv.accounting_exported ? icon('check', 13) : icon('file', 13),
+                    'Księgowość'
+                  )
                 )
               ),
               vatRows.length > 0 &&
