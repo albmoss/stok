@@ -1,9 +1,9 @@
 import { h, fmt } from './dom.js';
 import { icon } from './icons.js';
 import { api } from './api.js';
-import { store, on, toggleTheme, syncShopState, activeShop, selectedShops, isMultiShop, navigateTo } from './store.js';
+import { store, on, toggleTheme, syncShopState, selectedShops, isMultiShop, navigateTo } from './store.js';
 import { loadingState, errorState, toast, toastError, clearToasts } from './ui.js';
-import { openAddHubModal } from './modals.js';
+import { openAddHubModal, openNewShopModal, openSettingsModal } from './modals.js';
 import pulpit from './views/pulpit.js';
 import magazyn from './views/magazyn.js';
 import zamowienia from './views/zamowienia.js';
@@ -23,6 +23,8 @@ const rightSlot = document.getElementById('topbar-right');
 let renderToken = 0;
 let shopMenu = null;
 let scopeBusy = false;
+let settingsOpen = false;
+let lastViewId = 'pulpit';
 
 function currentView() {
   const id = location.hash.replace(/^#\/?/, '').split('?')[0];
@@ -46,7 +48,7 @@ function paintRight() {
   const isDark = store.theme === 'dark';
   const activeId = currentView().id;
   const onImport = activeId === 'import';
-  const onSettings = activeId === 'ustawienia';
+  const onSettings = settingsOpen || activeId === 'ustawienia';
   rightSlot.replaceChildren(
     h(
       'button',
@@ -66,8 +68,9 @@ function paintRight() {
         class: ['icon-pill', onSettings && 'is-active'],
         title: 'Ustawienia',
         'aria-label': 'Ustawienia',
-        'aria-current': onSettings ? 'page' : null,
-        onclick: () => navigateTo('ustawienia')
+        'aria-haspopup': 'dialog',
+        'aria-expanded': String(onSettings),
+        onclick: () => openSettingsModal()
       },
       icon('settings', 16)
     ),
@@ -134,19 +137,6 @@ async function applyShopScope(shopIds, { keepOpen = false } = {}) {
   }
 }
 
-async function loadSampleShop(sampleKey) {
-  try {
-    const res = await api.post('/shops/load-sample', { sample_key: sampleKey });
-    store.activeShopId = res?.active_shop_id ?? store.activeShopId;
-    for (const v of allViews) v.resetState?.();
-    await loadShops();
-    toast(`Załadowano ${res?.shop?.name || 'sklep'}`, 'ok');
-    render();
-  } catch (err) {
-    toastError(err);
-  }
-}
-
 function positionShopMenu(trigger, menu) {
   const r = trigger.getBoundingClientRect();
   const width = Math.max(r.width, 300);
@@ -168,8 +158,6 @@ function paintShops({ reopen = false } = {}) {
   );
 
   shopMenu?.remove();
-  const hasGrocery = store.shops.some((s) => s.kind === 'grocery_small');
-  const hasHome = store.shops.some((s) => s.kind === 'home_medium');
   const selectedSet = new Set(store.selectedShopIds);
   const allChecked = store.shops.length > 1 && store.shops.every((s) => selectedSet.has(s.id));
 
@@ -233,48 +221,19 @@ function paintShops({ reopen = false } = {}) {
         )
       );
     }),
-    (!hasGrocery || !hasHome) && h('div', { class: 'menu-sep' }),
-    !hasGrocery &&
-      h(
-        'button',
-        {
-          type: 'button',
-          class: 'menu-item',
-          onclick: () => {
-            shopMenu.hidePopover();
-            loadSampleShop('grocery_small');
-          }
-        },
-        h('span', { class: 'menu-check' }, icon('plus', 14)),
-        h('span', { class: 'menu-main' }, h('span', { class: 'menu-name' }, 'Delikatesy Zielony Róg'), h('span', { class: 'menu-sub' }, 'Załaduj 520 SKU'))
-      ),
-    !hasHome &&
-      h(
-        'button',
-        {
-          type: 'button',
-          class: 'menu-item',
-          onclick: () => {
-            shopMenu.hidePopover();
-            loadSampleShop('home_medium');
-          }
-        },
-        h('span', { class: 'menu-check' }, icon('plus', 14)),
-        h('span', { class: 'menu-main' }, h('span', { class: 'menu-name' }, 'Dom i Ogród Kwadrat'), h('span', { class: 'menu-sub' }, 'Załaduj 1 050 SKU'))
-      ),
     h('div', { class: 'menu-sep' }),
     h(
       'button',
       {
         type: 'button',
-        class: 'menu-item',
+        class: 'menu-item menu-item-accent',
         onclick: () => {
           try { shopMenu.hidePopover(); } catch {}
-          navigateTo('import');
+          openNewShopModal();
         }
       },
-      h('span', { class: 'menu-check' }, icon('upload', 14)),
-      h('span', { class: 'menu-main' }, h('span', { class: 'menu-name' }, 'Importuj bazę z pliku'))
+      h('span', { class: 'menu-check' }, icon('plus', 14)),
+      h('span', { class: 'menu-main' }, h('span', { class: 'menu-name' }, 'Dodaj nowy sklep'), h('span', { class: 'menu-sub' }, 'Pusty, z pliku lub przykładowy'))
     )
   );
 
@@ -304,7 +263,18 @@ async function loadShops() {
 }
 
 async function render({ soft = false } = {}) {
+  const hashId = location.hash.replace(/^#\/?/, '').split('?')[0];
+  if (hashId === 'ustawienia') {
+    const fallback = lastViewId && lastViewId !== 'ustawienia' ? lastViewId : 'pulpit';
+    history.replaceState(null, '', `#/${fallback}`);
+    if (!main.childElementCount) {
+      await render({ soft: false });
+    }
+    openSettingsModal();
+    return;
+  }
   const view = currentView();
+  lastViewId = view.id;
   const token = ++renderToken;
   document.title = `${view.label} | Stok`;
   paintNav();
@@ -329,7 +299,20 @@ async function render({ soft = false } = {}) {
 }
 
 on('theme', () => paintRight());
+on('settings-modal', (open) => {
+  settingsOpen = Boolean(open);
+  paintRight();
+});
 on('shops-refresh', () => loadShops());
+on('shop-switched', async (opts = {}) => {
+  for (const v of allViews) v.resetState?.();
+  await loadShops();
+  if (opts?.gotoView) {
+    navigateTo(opts.gotoView, opts.intent || null);
+  } else {
+    render();
+  }
+});
 on('data-changed', () => {
   loadShops();
   render({ soft: true });

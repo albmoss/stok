@@ -680,6 +680,7 @@ def _seed_shop(
         ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         prod_tuples,
     )
+    db.sync_shop_categories(conn, shop_id)
 
     prod_rows = conn.execute(
         "SELECT id, sku, ean, name, unit, purchase_price, sell_price, vat_rate, stock_qty, min_stock, supplier_id, sales_rep_id "

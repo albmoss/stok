@@ -150,7 +150,7 @@ export default {
                   {
                     type: 'button',
                     class: 'btn btn-soft btn-sm',
-                    onclick: () => openOrderModal({ supplierId: s.id })
+                    onclick: () => openOrderModal({ supplierId: s.id, shopId: s.shop_id })
                   },
                   icon('clipboard', 13),
                   'Nowe zamówienie'

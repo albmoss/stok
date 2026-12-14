@@ -1,9 +1,597 @@
 import { h, mount, fmt, isoDate, addDays, round2, toNum } from './dom.js';
-import { icon } from './icons.js';
+import { icon, iconByKey, categoryIcon, CATEGORY_ICON_CHOICES } from './icons.js';
 import { api, qs } from './api.js';
-import { store, emit, navigateTo, isMultiShop, selectedShops } from './store.js';
+import { store, emit, navigateTo, isMultiShop, selectedShops, syncShopState, activeShop } from './store.js';
 import { PAYMENT, INVOICE_TYPE, POS_MODEL_PRESETS, POS_PROTOCOL_PRESETS } from './labels.js';
-import { badge, field, openModal, confirmDialog, toast, toastError, productSearchPicker } from './ui.js';
+import { badge, statusBadge, field, openModal, confirmDialog, toast, toastError, loadingState, errorState, productSearchPicker, weekdayPicker, searchableSelect, parseWeekdaySelection } from './ui.js';
+import { mountSettingsContent } from './views/ustawienia.js';
+
+function qtyStepForUnit(unit) {
+  const u = String(unit || '').trim().toLowerCase();
+  if (u === 'kg' || u === 'l' || u === 'm' || u === 'mb' || u === 'm2' || u === 'm3') return '0.5';
+  return '1';
+}
+
+function suffixedInput(inputEl, suffix) {
+  return h('div', { class: 'line-input-unit' }, inputEl, h('span', { class: 'input-suffix' }, suffix));
+}
+
+function lineHeadRow(cols, extraClass = '') {
+  return h(
+    'div',
+    { class: ['line-head', extraClass] },
+    cols.map((c) => h('span', { class: c.right ? 'col-right' : null }, c.label))
+  );
+}
+
+function openMailtoLink(email, subject, body) {
+  const to = String(email || '').trim();
+  const params = new URLSearchParams();
+  if (subject) params.set('subject', subject);
+  if (body) params.set('body', body);
+  const href = `mailto:${encodeURIComponent(to)}?${params.toString().replace(/\+/g, '%20')}`;
+  const a = document.createElement('a');
+  a.href = href;
+  a.style.display = 'none';
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
+
+function buildOrderMessage({ format = 'email', orderNumber = '', shopName = '', expectedDate = '', items = [], notes = '' }) {
+  const shop = shopName || activeShop()?.name || 'Sklep';
+  const valid = (items || []).filter((it) => toNum(it.qty) > 0);
+  const totalNet = round2(valid.reduce((s, it) => s + toNum(it.qty) * toNum(it.unit_price ?? it.unit_cost ?? 0), 0));
+  const subject = `Zamówienie${orderNumber ? ` ${orderNumber}` : ''} (${shop})`;
+
+  if (format === 'short') {
+    const lines = [
+      `Zamówienie ${shop}${expectedDate ? ` (dostawa ${fmt.dateShort(expectedDate)})` : ''}:`
+    ];
+    valid.forEach((it, idx) => {
+      const name = it.name || it.product_name || 'Produkt';
+      lines.push(`${idx + 1}. ${name} - ${fmt.num(it.qty)} ${it.unit || 'szt'}`);
+    });
+    if (totalNet > 0) lines.push(`Razem netto: ${fmt.money(totalNet)}`);
+    if (notes && notes.trim()) lines.push(`Uwagi: ${notes.trim()}`);
+    return { subject, body: lines.join('\n') };
+  }
+
+  const lines = [
+    'Dzień dobry,',
+    '',
+    `proszę o przygotowanie zamówienia dla ${shop}${expectedDate ? ` (preferowana dostawa: ${fmt.date(expectedDate)})` : ''}:`,
+    ''
+  ];
+  for (const it of valid) {
+    const name = it.name || it.product_name || 'Produkt';
+    const unit = it.unit || 'szt';
+    const price = toNum(it.unit_price ?? it.unit_cost ?? 0);
+    const pricePart = price > 0 ? ` (${fmt.money(price)} netto)` : '';
+    lines.push(`- ${name}: ${fmt.num(it.qty)} ${unit}${pricePart}`);
+  }
+  lines.push('');
+  lines.push(`Razem netto: ${fmt.money(totalNet)}`);
+  if (notes && notes.trim()) {
+    lines.push(`Uwagi: ${notes.trim()}`);
+  }
+  lines.push('');
+  lines.push('Pozdrawiam,');
+  lines.push(shop);
+  return { subject, body: lines.join('\n') };
+}
+
+function createOrderMessageEditor({ getContext, initialSubject = null, initialBody = null }) {
+  let format = 'email';
+  let userEdited = Boolean(initialBody);
+  const ctx0 = getContext();
+  const initialDraft = buildOrderMessage({ format, ...ctx0 });
+  let subjectVal = initialSubject != null ? initialSubject : initialDraft.subject;
+  let bodyVal = initialBody != null ? initialBody : initialDraft.body;
+
+  const formatWrap = h('div', { class: 'chip-group' });
+  const resetBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'btn btn-ghost btn-sm',
+      hidden: !userEdited,
+      onclick: () => {
+        userEdited = false;
+        syncFromContext(true);
+      }
+    },
+    icon('refresh', 13),
+    'Odśwież z pozycji'
+  );
+
+  const subjectInput = h('input', {
+    type: 'text',
+    class: 'input',
+    value: subjectVal,
+    placeholder: 'Temat wiadomości',
+    oninput: (e) => {
+      subjectVal = e.target.value;
+      userEdited = true;
+      resetBtn.hidden = false;
+    }
+  });
+  const subjectField = field('Temat', subjectInput);
+
+  const bodyArea = h('textarea', {
+    class: 'textarea order-msg-textarea',
+    rows: '7',
+    value: bodyVal,
+    oninput: (e) => {
+      bodyVal = e.target.value;
+      userEdited = true;
+      resetBtn.hidden = false;
+    }
+  });
+
+  function paintFormats() {
+    formatWrap.replaceChildren(
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'chip chip-xs',
+          'aria-pressed': String(format === 'email'),
+          onclick: () => {
+            format = 'email';
+            userEdited = false;
+            syncFromContext(true);
+            paintFormats();
+          }
+        },
+        icon('mail', 12),
+        'Szkic maila'
+      ),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'chip chip-xs',
+          'aria-pressed': String(format === 'short'),
+          onclick: () => {
+            format = 'short';
+            userEdited = false;
+            syncFromContext(true);
+            paintFormats();
+          }
+        },
+        icon('clipboard', 12),
+        'Krótka lista (SMS / komunikator)'
+      )
+    );
+    subjectField.hidden = format !== 'email';
+  }
+
+  function syncFromContext(force = false) {
+    if (userEdited && !force) return;
+    const built = buildOrderMessage({ format, ...getContext() });
+    subjectVal = built.subject;
+    bodyVal = built.body;
+    subjectInput.value = subjectVal;
+    bodyArea.value = bodyVal;
+    resetBtn.hidden = !userEdited;
+  }
+
+  async function copyMessage() {
+    const text = bodyArea.value || '';
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('Skopiowano treść zamówienia', 'ok');
+    } catch {
+      toast('Nie udało się skopiować treści', 'crit');
+    }
+  }
+
+  function openInMailApp() {
+    const ctx = getContext();
+    openMailtoLink(ctx.supplierEmail || '', subjectInput.value || '', bodyArea.value || '');
+  }
+
+  paintFormats();
+
+  const el = h(
+    'div',
+    { class: 'order-msg-box' },
+    h(
+      'div',
+      { class: 'order-msg-top' },
+      formatWrap,
+      resetBtn
+    ),
+    subjectField,
+    field('Treść wiadomości (możesz dowolnie edytować)', bodyArea),
+    h(
+      'div',
+      { class: 'order-msg-actions' },
+      h(
+        'button',
+        { type: 'button', class: 'btn btn-soft btn-sm', onclick: copyMessage },
+        icon('copy', 13),
+        'Kopiuj treść'
+      ),
+      h(
+        'button',
+        { type: 'button', class: 'btn btn-sm', onclick: openInMailApp },
+        icon('mail', 13),
+        'Otwórz w poczcie'
+      )
+    )
+  );
+
+  return { el, syncFromContext };
+}
+
+let settingsModalHandle = null;
+
+export function openSettingsModal() {
+  if (settingsModalHandle?.dlg?.open) {
+    settingsModalHandle.dlg.focus();
+    return settingsModalHandle;
+  }
+  const bodyWrap = h('div', { class: 'view settings-modal-body', style: { gap: '16px' } }, loadingState('Wczytywanie ustawień...'));
+
+  const handle = openModal({
+    title: 'Ustawienia',
+    body: bodyWrap,
+    onClose: () => {
+      settingsModalHandle = null;
+      emit('settings-modal', false);
+    }
+  });
+  settingsModalHandle = handle;
+  emit('settings-modal', true);
+
+  async function load() {
+    bodyWrap.replaceChildren(loadingState('Wczytywanie ustawień...'));
+    try {
+      await mountSettingsContent(bodyWrap, { inModal: true });
+    } catch (err) {
+      bodyWrap.replaceChildren(errorState(err, load));
+    }
+  }
+  load();
+  return handle;
+}
+
+export function openNewShopModal() {
+  const SHOP_KINDS = [
+    { id: 'grocery_small', label: 'Spożywczy' },
+    { id: 'home_medium', label: 'Wielobranżowy / Dom i ogród' },
+    { id: 'custom', label: 'Inny' }
+  ];
+  const START_MODES = [
+    {
+      id: 'empty',
+      title: 'Pusty sklep',
+      hint: 'Czysta baza z gotową kasą KASA-01',
+      ic: 'store',
+      tone: 'accent',
+      cta: 'Utwórz pusty sklep'
+    },
+    {
+      id: 'import',
+      title: 'Wczytaj bazę z pliku (CSV / JSON / EPP)',
+      hint: 'Utworzy sklep i od razu otworzy import pliku',
+      ic: 'upload',
+      tone: 'ok',
+      cta: 'Utwórz i przejdź do importu'
+    },
+    {
+      id: 'sample',
+      title: 'Załaduj gotowy sklep przykładowy',
+      hint: 'Gotowa kartoteka produktów, dostawców i sprzedaży',
+      ic: 'layers',
+      tone: 'warn',
+      cta: 'Załaduj przykładowy sklep'
+    }
+  ];
+  const SAMPLES = [
+    { key: 'grocery_small', name: 'Delikatesy Zielony Róg', sub: 'Sklep spożywczy · 520 SKU' },
+    { key: 'home_medium', name: 'Dom i Ogród Kwadrat', sub: 'Wielobranżowy · 1 050 SKU' }
+  ];
+
+  const state = {
+    name: '',
+    kind: 'grocery_small',
+    mode: 'empty',
+    sampleKey: 'grocery_small',
+    busy: false
+  };
+
+  const fieldsSlot = h('div');
+  const modesSlot = h('div');
+  const sampleSlot = h('div');
+  const submitBtn = h('button', { type: 'button', class: 'btn btn-primary', onclick: submit }, 'Utwórz pusty sklep');
+
+  const nameInput = h('input', {
+    type: 'text',
+    class: 'input',
+    placeholder: 'np. Sklep Spożywczy Centrum',
+    value: state.name,
+    oninput: (e) => { state.name = e.target.value; },
+    onkeydown: (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submit();
+      }
+    }
+  });
+
+  function paintFields() {
+    if (state.mode === 'sample') {
+      fieldsSlot.replaceChildren();
+      return;
+    }
+    const kindChips = h(
+      'div',
+      { class: 'chip-group' },
+      SHOP_KINDS.map((k) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'chip',
+            'aria-pressed': String(state.kind === k.id),
+            onclick: () => {
+              state.kind = k.id;
+              paintFields();
+            }
+          },
+          k.label
+        )
+      )
+    );
+    fieldsSlot.replaceChildren(
+      h(
+        'div',
+        { class: 'view', style: { gap: '12px' } },
+        field('Nazwa sklepu', nameInput),
+        field('Rodzaj sklepu', kindChips)
+      )
+    );
+  }
+
+  function paintSamplePicker() {
+    if (state.mode !== 'sample') {
+      sampleSlot.replaceChildren();
+      return;
+    }
+    sampleSlot.replaceChildren(
+      field(
+        'Wybierz sklep przykładowy',
+        h(
+          'div',
+          { class: 'shop-sample-grid' },
+          SAMPLES.map((s) =>
+            h(
+              'button',
+              {
+                type: 'button',
+                class: ['shop-start-card', state.sampleKey === s.key && 'is-active'],
+                'aria-pressed': String(state.sampleKey === s.key),
+                onclick: () => {
+                  state.sampleKey = s.key;
+                  paintSamplePicker();
+                }
+              },
+              h('span', { class: 'hub-icon tone-accent' }, icon('store', 18)),
+              h(
+                'span',
+                { class: 'hub-text' },
+                h('span', { class: 'hub-title' }, s.name),
+                h('span', { class: 'hub-hint' }, s.sub)
+              )
+            )
+          )
+        )
+      )
+    );
+  }
+
+  function paintModes() {
+    modesSlot.replaceChildren(
+      field(
+        'Jak chcesz zacząć?',
+        h(
+          'div',
+          { class: 'shop-start-list' },
+          START_MODES.map((m) =>
+            h(
+              'button',
+              {
+                type: 'button',
+                class: ['shop-start-card', state.mode === m.id && 'is-active'],
+                'aria-pressed': String(state.mode === m.id),
+                onclick: () => {
+                  state.mode = m.id;
+                  paintModes();
+                  paintFields();
+                  paintSamplePicker();
+                  updateSubmitLabel();
+                }
+              },
+              h('span', { class: ['hub-icon', `tone-${m.tone}`] }, icon(m.ic, 19)),
+              h(
+                'span',
+                { class: 'hub-text' },
+                h('span', { class: 'hub-title' }, m.title),
+                h('span', { class: 'hub-hint' }, m.hint)
+              ),
+              state.mode === m.id && h('span', { class: 'shop-start-check' }, icon('check', 15))
+            )
+          )
+        )
+      )
+    );
+  }
+
+  function updateSubmitLabel() {
+    const def = START_MODES.find((m) => m.id === state.mode) || START_MODES[0];
+    submitBtn.textContent = state.busy ? 'Tworzenie...' : def.cta;
+    submitBtn.disabled = state.busy;
+  }
+
+  async function submit() {
+    if (state.busy) return;
+    if (state.mode !== 'sample' && !state.name.trim()) {
+      toast('Wpisz nazwę nowego sklepu', 'crit');
+      nameInput.focus();
+      return;
+    }
+    state.busy = true;
+    updateSubmitLabel();
+    try {
+      if (state.mode === 'sample') {
+        const res = await api.post('/shops/load-sample', { sample_key: state.sampleKey });
+        if (res?.shops) syncShopState(res);
+        close();
+        emit('shop-switched', { gotoView: 'pulpit' });
+        toast(`Załadowano ${res?.shop?.name || 'sklep przykładowy'}`, 'ok');
+      } else {
+        const res = await api.post('/shops', {
+          name: state.name.trim(),
+          kind: state.kind,
+          switch_to: true
+        });
+        if (res?.shops) syncShopState(res);
+        const createdId = res?.shop?.id ?? res?.active_shop_id ?? null;
+        close();
+        if (state.mode === 'import') {
+          emit('shop-switched', { gotoView: 'import', intent: { shop_id: createdId, mode: 'merge' } });
+          toast(`Utworzono sklep "${res?.shop?.name || state.name.trim()}". Wczytaj plik z bazą.`, 'ok');
+        } else {
+          emit('shop-switched', { gotoView: 'pulpit' });
+          toast(`Utworzono sklep "${res?.shop?.name || state.name.trim()}"`, 'ok');
+        }
+      }
+    } catch (err) {
+      toastError(err);
+      state.busy = false;
+      updateSubmitLabel();
+    }
+  }
+
+  paintModes();
+  paintFields();
+  paintSamplePicker();
+  updateSubmitLabel();
+
+  const { close } = openModal({
+    title: 'Dodaj nowy sklep',
+    body: h('div', { class: 'view', style: { gap: '16px' } }, modesSlot, fieldsSlot, sampleSlot),
+    footer: h(
+      'div',
+      { class: 'modal-foot-right' },
+      h('button', { type: 'button', class: 'btn', onclick: () => close() }, 'Anuluj'),
+      submitBtn
+    )
+  });
+
+  setTimeout(() => {
+    if (state.mode !== 'sample') nameInput.focus();
+  }, 40);
+}
+
+export function openNewCategoryModal({ onCreated = null, shopId = null } = {}) {
+  const state = {
+    shop_id: shopId || store.activeShopId,
+    name: '',
+    icon_key: 'tag',
+    busy: false
+  };
+
+  const iconsSlot = h('div', { class: 'icon-picker-grid' });
+  const saveBtn = h('button', { type: 'button', class: 'btn btn-primary', onclick: save }, icon('plus', 14), 'Dodaj kategorię');
+
+  const nameInput = h('input', {
+    type: 'text',
+    class: 'input',
+    placeholder: 'np. Produkty bio, Sezonowe, Dla dzieci',
+    oninput: (e) => { state.name = e.target.value; },
+    onkeydown: (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        save();
+      }
+    }
+  });
+
+  function paintIcons() {
+    iconsSlot.replaceChildren(
+      ...CATEGORY_ICON_CHOICES.map((c) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            class: ['icon-pick-btn', state.icon_key === c.key && 'is-active'],
+            'aria-pressed': String(state.icon_key === c.key),
+            onclick: () => {
+              state.icon_key = c.key;
+              paintIcons();
+            }
+          },
+          iconByKey(c.key, 18),
+          h('span', { class: 'icon-pick-label' }, c.label)
+        )
+      )
+    );
+  }
+
+  async function save() {
+    if (state.busy) return;
+    const cleanName = state.name.trim();
+    if (!cleanName) {
+      toast('Podaj nazwę kategorii', 'crit');
+      nameInput.focus();
+      return;
+    }
+    state.busy = true;
+    saveBtn.disabled = true;
+    try {
+      const res = await api.post('/categories', {
+        name: cleanName,
+        icon_key: state.icon_key,
+        shop_id: state.shop_id || undefined
+      });
+      const item = res?.item || { name: cleanName, icon_key: state.icon_key, product_count: 0 };
+      close();
+      if (onCreated) onCreated(item);
+      else emit('data-changed');
+      toast(`Dodano kategorię "${item.name}"`, 'ok');
+    } catch (err) {
+      toastError(err);
+      state.busy = false;
+      saveBtn.disabled = false;
+    }
+  }
+
+  paintIcons();
+
+  const { close } = openModal({
+    title: 'Nowa kategoria',
+    small: true,
+    body: h(
+      'div',
+      { class: 'view', style: { gap: '14px' } },
+      shopPickerField(state.shop_id, (id) => { state.shop_id = id; }),
+      field('Nazwa kategorii', nameInput),
+      field('Wybierz ikonę', iconsSlot)
+    ),
+    footer: h(
+      'div',
+      { class: 'modal-foot-right' },
+      h('button', { type: 'button', class: 'btn', onclick: () => close() }, 'Anuluj'),
+      saveBtn
+    )
+  });
+
+  setTimeout(() => nameInput.focus(), 40);
+}
 
 function matchSupplierId(suppliers, prefill) {
   if (!prefill || !Array.isArray(suppliers) || !suppliers.length) return '';
@@ -139,7 +727,7 @@ export function openScanDocumentModal({ defaultKind = 'auto', onApply = null, ta
               class: 'btn btn-ghost btn-sm',
               onclick: () => {
                 close();
-                navigateTo('ustawienia');
+                openSettingsModal();
               }
             },
             icon('settings', 13),
@@ -471,7 +1059,7 @@ export function openScanDocumentModal({ defaultKind = 'auto', onApply = null, ta
                 class: 'btn btn-primary btn-sm',
                 onclick: () => {
                   close();
-                  navigateTo('ustawienia');
+                  openSettingsModal();
                 }
               },
               icon('settings', 14),
@@ -905,60 +1493,91 @@ export function openConfirmInvoiceReceiveModal(invoice) {
   });
 }
 
-function showEmailDraftModal({ orderNumber, subject, body }) {
+export function openOrderMessageModal({
+  orderNumber = '',
+  supplierName = '',
+  supplierEmail = '',
+  shopName = '',
+  expectedDate = '',
+  items = [],
+  notes = '',
+  subject = null,
+  body = null
+} = {}) {
+  const editor = createOrderMessageEditor({
+    getContext: () => ({
+      orderNumber,
+      shopName: shopName || activeShop()?.name || 'Sklep',
+      supplierName,
+      supplierEmail,
+      expectedDate,
+      items,
+      notes
+    }),
+    initialSubject: subject,
+    initialBody: body
+  });
+
   const { close } = openModal({
-    title: `Zamówienie ${orderNumber}`,
+    title: orderNumber ? `Treść zamówienia ${orderNumber}` : 'Treść zamówienia',
+    wide: true,
     body: h(
       'div',
       { class: 'view', style: { gap: '12px' } },
-      h('div', { class: 'summary-strip' }, h('strong', null, subject || `Zamówienie ${orderNumber}`)),
-      h('div', { class: 'email-preview' }, body || '')
+      (supplierName || supplierEmail) &&
+        h(
+          'div',
+          { class: 'summary-strip' },
+          h(
+            'div',
+            null,
+            h('strong', null, supplierName || 'Dostawca'),
+            supplierEmail && h('div', { class: 'line-row-sub' }, supplierEmail)
+          ),
+          items.length > 0 && badge(`${items.length} ${fmt.plural(items.length, 'pozycja', 'pozycje', 'pozycji')}`, 'neutral')
+        ),
+      editor.el
     ),
     footer: h(
       'div',
       { class: 'modal-foot-right' },
-      h(
-        'button',
-        {
-          type: 'button',
-          class: 'btn btn-soft',
-          onclick: async () => {
-            try {
-              await navigator.clipboard.writeText(`${subject ? `${subject}\n\n` : ''}${body || ''}`);
-              toast('Skopiowano treść', 'ok');
-            } catch {
-              toast('Nie udało się skopiować', 'crit');
-            }
-          }
-        },
-        icon('copy', 14),
-        'Kopiuj treść'
-      ),
       h('button', { type: 'button', class: 'btn btn-primary', onclick: () => close() }, 'Gotowe')
     )
   });
 }
 
-export async function openOrderModal({ supplierId = null, orderType = 'supplier', prefillItems = [], fromRefill = false, refillMeta = null, prefill = null } = {}) {
+export async function openOrderModal({
+  supplierId = null,
+  shopId = null,
+  orderType = 'supplier',
+  prefillItems = [],
+  fromRefill = false,
+  refillMeta = null,
+  prefill = null
+} = {}) {
   let suppliers = [];
   try {
     const res = await api.get('/suppliers');
     suppliers = res?.items || [];
   } catch {}
 
-  const matchedSupId = supplierId || matchSupplierId(suppliers, prefill) || suppliers[0]?.id || '';
+  const matchedSupId = supplierId != null && supplierId !== ''
+    ? supplierId
+    : (matchSupplierId(suppliers, prefill) || suppliers[0]?.id || '');
+  const initialSup = suppliers.find((s) => String(s.id) === String(matchedSupId)) || null;
   const scanRawItems = Array.isArray(prefill?.items) ? prefill.items : [];
   const unmatchedScanNames = scanRawItems.filter((it) => !it.product_id).map((it) => it.raw_name || 'Pozycja');
   const sourceItems = prefillItems.length ? prefillItems : scanRawItems.filter((it) => it.product_id);
 
   const state = {
-    shopId: refillMeta?.shop_id || store.activeShopId,
+    shopId: shopId || refillMeta?.shop_id || initialSup?.shop_id || store.activeShopId,
     orderType: fromRefill ? 'supplier' : orderType,
     supplierId: matchedSupId,
     salesRepId: '',
     counterpartyName: prefill?.counterparty || '',
-    expectedDate: prefill?.due_date || prefill?.expected_date || isoDate(addDays(refillMeta?.lead_time_days || 2)),
+    expectedDate: prefill?.due_date || prefill?.expected_date || isoDate(addDays(refillMeta?.lead_time_days || initialSup?.lead_time_days || 2)),
     notes: prefill?.notes || (prefill?.doc_number ? `Ze skanu: ${prefill.doc_number}` : ''),
+    showMessage: fromRefill,
     items: sourceItems.map((it) => ({
       product_id: it.product_id ?? it.id,
       name: it.matched_name || it.name || it.product_name || it.raw_name || '',
@@ -968,12 +1587,18 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
       pack_size: Number(it.pack_size) || 1,
       unit: it.unit || 'szt',
       qty: Number(it.qty) || Number(it.suggested_order_qty) || Number(it.pack_size) || 1,
-      unit_price: Number(it.unit_price ?? it.unit_price_net ?? it.purchase_price ?? 0)
+      unit_price: Number(it.unit_price ?? it.unit_price_net ?? it.purchase_price ?? 0),
+      reason: it.reason || ''
     }))
   };
 
   function currentSupplier() {
     return suppliers.find((s) => String(s.id) === String(state.supplierId)) || null;
+  }
+
+  function currentShopName() {
+    const found = store.shops.find((s) => String(s.id) === String(state.shopId));
+    return found?.name || refillMeta?.shop_name || activeShop()?.name || 'Sklep';
   }
 
   function syncDefaultRep() {
@@ -986,7 +1611,54 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
   const totalWrap = h('div', { class: 'summary-strip' });
   const headerFields = h('div', { class: 'form-grid' });
   const typeToggle = h('div', { class: 'chip-group' });
+  const messageWrap = h('div');
   const loadRefillBtn = h('button', { type: 'button', class: 'btn btn-soft btn-sm', onclick: loadSupplierRefills }, icon('inbox', 14), 'Wczytaj braki dostawcy');
+
+  const msgEditor = createOrderMessageEditor({
+    getContext: () => {
+      const sup = currentSupplier();
+      return {
+        shopName: currentShopName(),
+        supplierName: sup?.name || refillMeta?.supplier_name || '',
+        supplierEmail: sup?.email || refillMeta?.email || '',
+        expectedDate: state.expectedDate,
+        items: state.items,
+        notes: state.notes
+      };
+    }
+  });
+
+  function renderMessageSection() {
+    if (state.orderType !== 'supplier') {
+      messageWrap.replaceChildren();
+      return;
+    }
+    const toggleBtn = h(
+      'button',
+      {
+        type: 'button',
+        class: 'btn btn-ghost btn-sm',
+        'aria-expanded': String(state.showMessage),
+        onclick: () => {
+          state.showMessage = !state.showMessage;
+          if (state.showMessage) msgEditor.syncFromContext(false);
+          renderMessageSection();
+        }
+      },
+      icon('mail', 14),
+      state.showMessage ? 'Ukryj treść wiadomości' : 'Przygotuj wiadomość do dostawcy (SMS / e-mail)',
+      icon(state.showMessage ? 'chevronUp' : 'chevronDown', 13)
+    );
+    messageWrap.replaceChildren(
+      h(
+        'div',
+        { class: 'order-msg-section' },
+        toggleBtn,
+        state.showMessage && msgEditor.el
+      )
+    );
+  }
+
   const picker = productSearchPicker({
     supplierId: state.orderType === 'supplier' ? state.supplierId : null,
     onPick: (p) => {
@@ -1004,7 +1676,8 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
           pack_size: step,
           unit: p.unit || 'szt',
           qty: Number(p.suggested_order_qty) > 0 ? Number(p.suggested_order_qty) : step,
-          unit_price: Number(state.orderType === 'customer' ? p.sell_price : p.purchase_price) || 0
+          unit_price: Number(state.orderType === 'customer' ? p.sell_price : p.purchase_price) || 0,
+          reason: ''
         });
       }
       renderLines();
@@ -1025,27 +1698,37 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
       h(
         'div',
         { style: { display: 'flex', alignItems: 'center', gap: '10px' } },
-        belowMin && badge(`Min. ${fmt.moneyWhole(minOrder)}`, 'warn'),
-        h('strong', { class: 'num', style: { fontSize: '15px' } }, `Razem netto: ${fmt.money(total)}`)
+        belowMin && statusBadge('low', `Poniżej min. ${fmt.moneyWhole(minOrder)}`),
+        h('strong', { class: 'num', style: { fontSize: '15px' } }, `${state.orderType === 'customer' ? 'Razem brutto' : 'Razem netto'}: ${fmt.money(total)}`)
       )
     );
+    msgEditor.syncFromContext(false);
   }
 
   function renderLines() {
     if (!state.items.length) {
       linesWrap.replaceChildren(h('div', { class: 'empty-state', style: { padding: '20px' } }, h('span', null, 'Dodaj produkty wyszukiwarką lub wczytaj braki')));
     } else {
+      const unitLabel = state.orderType === 'customer' ? 'Cena brutto (zł)' : 'Cena netto (zł)';
       linesWrap.replaceChildren(
+        lineHeadRow([
+          { label: 'Produkt' },
+          { label: 'Ilość', right: true },
+          { label: unitLabel, right: true },
+          { label: 'Wartość', right: true },
+          { label: '' }
+        ]),
         ...state.items.map((item, idx) => {
-          const step = item.pack_size > 1 ? item.pack_size : 1;
+          const step = qtyStepForUnit(item.unit);
           const totalEl = h('div', { class: 'line-total' }, fmt.money(toNum(item.qty) * toNum(item.unit_price)));
           const qtyInput = h('input', {
             type: 'number',
             class: 'line-input',
-            min: '0.01',
-            step: String(step),
+            min: step === '0.5' ? '0.1' : '1',
+            step,
             value: String(item.qty),
-            title: step > 1 ? `Opakowanie: ${step} ${item.unit}` : 'Ilość',
+            'aria-label': `Ilość ${item.name}`,
+            title: item.pack_size > 1 ? `Opakowanie zbiorcze: ${item.pack_size} ${item.unit}` : `Ilość (${item.unit})`,
             oninput: (e) => {
               item.qty = Math.max(0, toNum(e.target.value));
               totalEl.textContent = fmt.money(item.qty * toNum(item.unit_price));
@@ -1058,12 +1741,14 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
             min: '0',
             step: '0.01',
             value: String(round2(item.unit_price)),
+            'aria-label': `Cena ${item.name}`,
             oninput: (e) => {
               item.unit_price = Math.max(0, toNum(e.target.value));
               totalEl.textContent = fmt.money(toNum(item.qty) * item.unit_price);
               renderSummary();
             }
           });
+          const metaLine = [item.brand, item.variant_size, item.pack_size > 1 ? `opak. ${item.pack_size}` : null, item.sku].filter(Boolean).join(' · ');
           return h(
             'div',
             { class: 'line-row' },
@@ -1071,10 +1756,11 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
               'div',
               { style: { minWidth: '0' } },
               h('div', { class: 'line-row-name' }, item.name),
-              h('div', { class: 'line-row-sub' }, [item.brand, item.variant_size, step > 1 ? `opak. ${step}` : null, item.sku].filter(Boolean).join(' · '))
+              metaLine && h('div', { class: 'line-row-sub' }, metaLine),
+              item.reason && h('div', { class: 'line-row-reason' }, item.reason)
             ),
-            qtyInput,
-            priceInput,
+            suffixedInput(qtyInput, item.unit || 'szt'),
+            suffixedInput(priceInput, 'zł'),
             totalEl,
             h(
               'button',
@@ -1113,7 +1799,8 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
           pack_size: p.pack_size || 1,
           unit: p.unit || 'szt',
           qty: Number(p.suggested_order_qty) > 0 ? Number(p.suggested_order_qty) : Math.max(1, (Number(p.min_stock) || 1) * 2 - (Number(p.stock_qty) || 0)),
-          unit_price: Number(p.purchase_price) || 0
+          unit_price: Number(p.purchase_price) || 0,
+          reason: `stan ${fmt.num(p.stock_qty)}, min. ${fmt.num(p.min_stock)}`
         }));
       }
       if (!items.length) {
@@ -1129,7 +1816,8 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
         pack_size: Number(it.pack_size) || 1,
         unit: it.unit || 'szt',
         qty: Number(it.qty) || 1,
-        unit_price: Number(it.unit_price) || 0
+        unit_price: Number(it.unit_price) || 0,
+        reason: it.reason || ''
       }));
       renderLines();
       toast(`Wczytano ${state.items.length} pozycji`, 'ok');
@@ -1141,29 +1829,37 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
   function renderHeaderFields() {
     if (!fromRefill) {
       typeToggle.replaceChildren(
-        h('button', { type: 'button', class: 'chip', 'aria-pressed': String(state.orderType === 'supplier'), onclick: () => { state.orderType = 'supplier'; picker.setSupplierId(state.supplierId); renderHeaderFields(); renderSummary(); } }, 'Do dostawcy'),
-        h('button', { type: 'button', class: 'chip', 'aria-pressed': String(state.orderType === 'customer'), onclick: () => { state.orderType = 'customer'; picker.setSupplierId(null); renderHeaderFields(); renderSummary(); } }, 'Od klienta')
+        h('button', { type: 'button', class: 'chip', 'aria-pressed': String(state.orderType === 'supplier'), onclick: () => { state.orderType = 'supplier'; picker.setSupplierId(state.supplierId); renderHeaderFields(); renderLines(); renderMessageSection(); } }, 'Do dostawcy'),
+        h('button', { type: 'button', class: 'chip', 'aria-pressed': String(state.orderType === 'customer'), onclick: () => { state.orderType = 'customer'; picker.setSupplierId(null); renderHeaderFields(); renderLines(); renderMessageSection(); } }, 'Od klienta')
       );
       loadRefillBtn.hidden = state.orderType !== 'supplier';
     }
-    const shopFld = !fromRefill ? shopPickerField(state.shopId, (id) => { state.shopId = id; }) : null;
+    const shopFld = !fromRefill ? shopPickerField(state.shopId, (id) => { state.shopId = id; msgEditor.syncFromContext(false); }) : null;
     if (state.orderType === 'supplier') {
       const sup = currentSupplier();
-      const supSelect = h(
-        'select',
-        {
-          class: 'select',
-          disabled: fromRefill,
-          onchange: (e) => {
-            state.supplierId = e.target.value ? Number(e.target.value) : '';
-            syncDefaultRep();
-            picker.setSupplierId(state.supplierId);
-            renderHeaderFields();
-            renderSummary();
-          }
-        },
-        suppliers.map((s) => h('option', { value: String(s.id), selected: String(s.id) === String(state.supplierId) }, s.name))
-      );
+      const supPicker = searchableSelect({
+        options: suppliers.length
+          ? suppliers.map((s) => ({
+              value: String(s.id),
+              label: isMultiShop() && s.shop_name ? `${s.name} (${s.shop_name})` : s.name,
+              sub: [s.nip ? `NIP ${s.nip}` : null, s.delivery_days ? `Dostawy: ${s.delivery_days}` : null].filter(Boolean).join(' · '),
+              keywords: [s.nip, s.email, s.phone, s.shop_name].filter(Boolean).join(' ')
+            }))
+          : [],
+        value: state.supplierId ? String(state.supplierId) : '',
+        placeholder: suppliers.length ? 'Wybierz dostawcę...' : 'Brak dostawców w bazie',
+        searchPlaceholder: 'Szukaj dostawcy po nazwie lub NIP...',
+        disabled: fromRefill || !suppliers.length,
+        onChange: (val) => {
+          state.supplierId = val ? Number(val) : '';
+          const pickedSup = currentSupplier();
+          if (pickedSup?.shop_id) state.shopId = pickedSup.shop_id;
+          syncDefaultRep();
+          picker.setSupplierId(state.supplierId);
+          renderHeaderFields();
+          renderSummary();
+        }
+      });
       const reps = sup?.reps || [];
       const repSelect = h(
         'select',
@@ -1177,10 +1873,10 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
       mount(
         headerFields,
         shopFld,
-        field('Dostawca', supSelect),
+        field('Dostawca', supPicker.el),
         field('Przedstawiciel', repSelect),
-        field('Data dostawy', h('input', { type: 'date', class: 'input', value: state.expectedDate, onchange: (e) => { state.expectedDate = e.target.value; } })),
-        field('Uwagi', h('input', { type: 'text', class: 'input', placeholder: 'Opcjonalne uwagi', value: state.notes, oninput: (e) => { state.notes = e.target.value; } }))
+        field('Data dostawy', h('input', { type: 'date', class: 'input', value: state.expectedDate, onchange: (e) => { state.expectedDate = e.target.value; msgEditor.syncFromContext(false); } })),
+        field('Uwagi', h('input', { type: 'text', class: 'input', placeholder: 'Opcjonalne uwagi', value: state.notes, oninput: (e) => { state.notes = e.target.value; msgEditor.syncFromContext(false); } }))
       );
     } else {
       mount(
@@ -1207,25 +1903,36 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
     }
     busy = true;
     try {
+      const sup = currentSupplier();
       if (fromRefill && state.supplierId) {
+        const editedMsg = msgEditor.getValues();
         const res = await api.post('/orders/from-refill', {
           shop_id: state.shopId || undefined,
           supplier_id: Number(state.supplierId),
+          sales_rep_id: state.salesRepId ? Number(state.salesRepId) : null,
+          expected_date: state.expectedDate || undefined,
+          notes: state.notes.trim() || undefined,
           status,
           items: validItems.map((i) => ({ product_id: i.product_id, qty: toNum(i.qty), unit_price: toNum(i.unit_price) }))
         });
         close();
         emit('data-changed');
         toast(status === 'sent' ? 'Wysłano zamówienie' : 'Zapisano szkic', 'ok');
-        if (res?.email_body) {
-          showEmailDraftModal({
+        if (res?.email_body || status === 'sent') {
+          openOrderMessageModal({
             orderNumber: res?.order?.order_number || '',
-            subject: res.email_subject,
-            body: res.email_body
+            supplierName: sup?.name || refillMeta?.supplier_name || '',
+            supplierEmail: sup?.email || refillMeta?.email || '',
+            shopName: currentShopName(),
+            expectedDate: state.expectedDate,
+            items: validItems,
+            notes: state.notes,
+            subject: editedMsg.subject || res?.email_subject || null,
+            body: editedMsg.body || res?.email_body || null
           });
         }
       } else {
-        await api.post('/orders', {
+        const res = await api.post('/orders', {
           shop_id: state.shopId || undefined,
           order_type: state.orderType,
           supplier_id: state.orderType === 'supplier' && state.supplierId ? Number(state.supplierId) : null,
@@ -1239,6 +1946,17 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
         close();
         emit('data-changed');
         toast(status === 'sent' ? 'Wysłano zamówienie' : 'Zapisano szkic', 'ok');
+        if (state.orderType === 'supplier' && status === 'sent') {
+          openOrderMessageModal({
+            orderNumber: res?.order?.order_number || res?.order_number || '',
+            supplierName: sup?.name || '',
+            supplierEmail: sup?.email || '',
+            shopName: currentShopName(),
+            expectedDate: state.expectedDate,
+            items: validItems,
+            notes: state.notes
+          });
+        }
       }
     } catch (err) {
       toastError(err);
@@ -1249,12 +1967,19 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
 
   renderHeaderFields();
   renderLines();
+  renderMessageSection();
 
   const refillInfo = refillMeta
     ? h(
         'div',
         { class: 'summary-strip' },
-        h('div', null, h('strong', null, refillMeta.supplier_name), h('div', { class: 'line-row-sub' }, [refillMeta.rep_name, refillMeta.rep_phone].filter(Boolean).join(' · '))),
+        h(
+          'div',
+          null,
+          h('strong', null, refillMeta.supplier_name),
+          h('div', { class: 'line-row-sub' }, [refillMeta.rep_name, refillMeta.rep_phone].filter(Boolean).join(' · ')),
+          refillMeta.cover_rule && h('div', { class: 'line-row-sub' }, refillMeta.cover_rule)
+        ),
         h('div', { class: 'chip-group' }, refillMeta.delivery_days && badge(`${refillMeta.delivery_days}${refillMeta.cutoff_hour ? ` · do ${refillMeta.cutoff_hour}` : ''}`, 'accent'))
       )
     : null;
@@ -1278,7 +2003,8 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
       headerFields,
       picker.el,
       linesWrap,
-      totalWrap
+      totalWrap,
+      messageWrap
     ),
     footer: h(
       'div',
@@ -1289,6 +2015,382 @@ export async function openOrderModal({ supplierId = null, orderType = 'supplier'
     )
   });
   closeModal = close;
+}
+
+export async function openMultiSupplierOrderModal(groups = [], { onAllDone = null } = {}) {
+  if (!Array.isArray(groups) || !groups.length) return;
+  let suppliers = [];
+  try {
+    const res = await api.get('/suppliers');
+    suppliers = res?.items || [];
+  } catch {}
+
+  const steps = groups.map((g) => {
+    const matchedSup = g.supplier_id ? suppliers.find((s) => String(s.id) === String(g.supplier_id)) : null;
+    return {
+      supplierId: g.supplier_id ? Number(g.supplier_id) : '',
+      supplierName: matchedSup?.name || g.supplier_name || 'Bez przypisanego dostawcy',
+      shopId: g.shop_id || matchedSup?.shop_id || store.activeShopId,
+      expectedDate: isoDate(addDays(matchedSup?.lead_time_days || 2)),
+      notes: '',
+      saveStatus: 'sent',
+      status: 'pending',
+      items: (g.items || []).map((it) => ({
+        product_id: it.product_id ?? it.id,
+        name: it.name || it.product_name || '',
+        sku: it.sku || '',
+        brand: it.brand || '',
+        variant_size: it.variant_size || '',
+        pack_size: Number(it.pack_size) || 1,
+        unit: it.unit || 'szt',
+        qty: Number(it.qty) || Number(it.suggested_order_qty) || Number(it.pack_size) || 1,
+        unit_price: Number(it.unit_price ?? it.purchase_price ?? 0)
+      }))
+    };
+  });
+
+  let activeIdx = 0;
+  let savedCount = 0;
+  let busy = false;
+
+  const stepsBarSlot = h('div');
+  const bodySlot = h('div', { class: 'view', style: { gap: '14px' } });
+  const footerSlot = h('div', { class: 'modal-foot-right' });
+
+  function getSup(step) {
+    return suppliers.find((s) => String(s.id) === String(step.supplierId)) || null;
+  }
+
+  function getShopName(step) {
+    const found = store.shops.find((s) => String(s.id) === String(step.shopId));
+    return found?.name || activeShop()?.name || 'Sklep';
+  }
+
+  function paintStepsBar() {
+    stepsBarSlot.replaceChildren(
+      h(
+        'div',
+        { class: 'wizard-steps' },
+        steps.map((st, idx) => {
+          const isCurrent = idx === activeIdx;
+          const isDone = st.status === 'done';
+          const isSkipped = st.status === 'skipped';
+          const sup = getSup(st);
+          const name = sup?.name || st.supplierName;
+          return h(
+            'button',
+            {
+              type: 'button',
+              class: ['wizard-step', isCurrent && 'is-active', isDone && 'is-done', isSkipped && 'is-skipped'],
+              disabled: busy,
+              onclick: () => {
+                if (st.status === 'done') return;
+                activeIdx = idx;
+                paintAll();
+              }
+            },
+            h('span', { class: 'wizard-step-num' }, isDone ? icon('check', 12) : `Zamówienie ${idx + 1} z ${steps.length}`),
+            h('span', { class: 'wizard-step-label' }, `${name} (${st.items.length} poz.)`)
+          );
+        })
+      )
+    );
+  }
+
+  function advanceOrFinish() {
+    const nextIdx = steps.findIndex((s, i) => i > activeIdx && s.status === 'pending');
+    if (nextIdx !== -1) {
+      activeIdx = nextIdx;
+      paintAll();
+      return;
+    }
+    const anyPending = steps.findIndex((s) => s.status === 'pending');
+    if (anyPending !== -1) {
+      activeIdx = anyPending;
+      paintAll();
+      return;
+    }
+    close();
+    if (savedCount > 0) {
+      onAllDone?.();
+      emit('data-changed');
+      toast(`Zapisano ${savedCount} ${fmt.plural(savedCount, 'zamówienie', 'zamówienia', 'zamówień')}`, 'ok');
+    }
+  }
+
+  async function saveCurrentStep() {
+    if (busy) return;
+    const step = steps[activeIdx];
+    if (!step.supplierId) {
+      toast('Wybierz dostawcę dla tego zamówienia', 'crit');
+      return;
+    }
+    const valid = step.items.filter((i) => toNum(i.qty) > 0);
+    if (!valid.length) {
+      toast('Dodaj przynajmniej jedną pozycję z ilością większą od zera', 'crit');
+      return;
+    }
+    busy = true;
+    paintFooter();
+    try {
+      const sup = getSup(step);
+      await api.post('/orders', {
+        shop_id: step.shopId || undefined,
+        order_type: 'supplier',
+        supplier_id: Number(step.supplierId),
+        sales_rep_id: sup?.reps?.[0]?.id ? Number(sup.reps[0].id) : null,
+        expected_date: step.expectedDate || undefined,
+        notes: step.notes.trim() || undefined,
+        status: step.saveStatus,
+        items: valid.map((i) => ({ product_id: i.product_id, qty: toNum(i.qty), unit_price: toNum(i.unit_price) }))
+      });
+      step.status = 'done';
+      savedCount += 1;
+      emit('data-changed');
+      toast(`Zapisano zamówienie: ${sup?.name || step.supplierName}`, 'ok');
+      busy = false;
+      advanceOrFinish();
+    } catch (err) {
+      toastError(err);
+      busy = false;
+      paintFooter();
+    }
+  }
+
+  function skipCurrentStep() {
+    if (busy) return;
+    steps[activeIdx].status = 'skipped';
+    advanceOrFinish();
+  }
+
+  function paintFooter() {
+    const nextIdx = steps.findIndex((s, i) => i > activeIdx && s.status === 'pending');
+    const fallbackIdx = nextIdx === -1 ? steps.findIndex((s, i) => i !== activeIdx && s.status === 'pending') : nextIdx;
+    const isLast = fallbackIdx === -1;
+    const nextNum = fallbackIdx + 1;
+    const saveLabel = isLast
+      ? 'Zapisz ostatnie zamówienie'
+      : `Zapisz i przejdź do następnego (${nextNum} z ${steps.length})`;
+
+    footerSlot.replaceChildren(
+      h('button', { type: 'button', class: 'btn', disabled: busy, onclick: () => { if (savedCount > 0) onAllDone?.(); close(); } }, 'Zamknij'),
+      h('button', { type: 'button', class: 'btn btn-ghost', disabled: busy, onclick: skipCurrentStep }, 'Pomiń ten krok'),
+      h(
+        'button',
+        { type: 'button', class: 'btn btn-primary', disabled: busy, onclick: saveCurrentStep },
+        icon(isLast ? 'check' : 'chevronRight', 14),
+        busy ? 'Zapisywanie...' : saveLabel
+      )
+    );
+  }
+
+  function paintStepBody() {
+    const step = steps[activeIdx];
+    const sup = getSup(step);
+    const linesWrap = h('div', { class: 'line-items' });
+    const summaryWrap = h('div', { class: 'summary-strip' });
+
+    const msgEditor = createOrderMessageEditor({
+      getContext: () => {
+        const sNow = getSup(step);
+        return {
+          shopName: getShopName(step),
+          supplierName: sNow?.name || step.supplierName,
+          supplierEmail: sNow?.email || '',
+          expectedDate: step.expectedDate,
+          items: step.items,
+          notes: step.notes
+        };
+      }
+    });
+
+    function paintSummary() {
+      const total = round2(step.items.reduce((acc, i) => acc + toNum(i.qty) * toNum(i.unit_price), 0));
+      const sNow = getSup(step);
+      const minOrder = Number(sNow?.min_order_pln || 0);
+      const belowMin = minOrder > 0 && total < minOrder;
+      summaryWrap.replaceChildren(
+        h('span', null, `${step.items.length} ${fmt.plural(step.items.length, 'pozycja', 'pozycje', 'pozycji')}`),
+        h(
+          'div',
+          { style: { display: 'flex', alignItems: 'center', gap: '10px' } },
+          belowMin && statusBadge('low', `Poniżej min. ${fmt.moneyWhole(minOrder)}`),
+          h('strong', { class: 'num', style: { fontSize: '15px' } }, `Razem netto: ${fmt.money(total)}`)
+        )
+      );
+      msgEditor.syncFromContext(false);
+    }
+
+    function paintLines() {
+      if (!step.items.length) {
+        linesWrap.replaceChildren(h('div', { class: 'empty-state', style: { padding: '16px' } }, 'Brak pozycji w tym kroku'));
+      } else {
+        linesWrap.replaceChildren(
+          lineHeadRow([
+            { label: 'Produkt' },
+            { label: 'Ilość', right: true },
+            { label: 'Cena netto (zł)', right: true },
+            { label: 'Wartość', right: true },
+            { label: '' }
+          ]),
+          ...step.items.map((item, idx) => {
+            const qtyStep = qtyStepForUnit(item.unit);
+            const totalEl = h('div', { class: 'line-total' }, fmt.money(toNum(item.qty) * toNum(item.unit_price)));
+            const qtyInput = h('input', {
+              type: 'number',
+              class: 'line-input',
+              min: qtyStep === '0.5' ? '0.1' : '1',
+              step: qtyStep,
+              value: String(item.qty),
+              'aria-label': `Ilość ${item.name}`,
+              oninput: (e) => {
+                item.qty = Math.max(0, toNum(e.target.value));
+                totalEl.textContent = fmt.money(item.qty * toNum(item.unit_price));
+                paintSummary();
+              }
+            });
+            const priceInput = h('input', {
+              type: 'number',
+              class: 'line-input',
+              min: '0',
+              step: '0.01',
+              value: String(round2(item.unit_price)),
+              'aria-label': `Cena netto ${item.name}`,
+              oninput: (e) => {
+                item.unit_price = Math.max(0, toNum(e.target.value));
+                totalEl.textContent = fmt.money(toNum(item.qty) * item.unit_price);
+                paintSummary();
+              }
+            });
+            const meta = [item.brand, item.variant_size, item.pack_size > 1 ? `opak. ${item.pack_size}` : null, item.sku].filter(Boolean).join(' · ');
+            return h(
+              'div',
+              { class: 'line-row' },
+              h('div', { style: { minWidth: '0' } }, h('div', { class: 'line-row-name' }, item.name), meta && h('div', { class: 'line-row-sub' }, meta)),
+              suffixedInput(qtyInput, item.unit || 'szt'),
+              suffixedInput(priceInput, 'zł'),
+              totalEl,
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn btn-ghost btn-icon',
+                  'aria-label': 'Usuń pozycję',
+                  onclick: () => {
+                    step.items.splice(idx, 1);
+                    paintStepsBar();
+                    paintLines();
+                  }
+                },
+                icon('x', 14)
+              )
+            );
+          })
+        );
+      }
+      paintSummary();
+    }
+
+    const sentChip = h(
+      'button',
+      {
+        type: 'button',
+        class: 'chip chip-xs',
+        'aria-pressed': String(step.saveStatus === 'sent'),
+        onclick: () => {
+          step.saveStatus = 'sent';
+          sentChip.setAttribute('aria-pressed', 'true');
+          draftChip.setAttribute('aria-pressed', 'false');
+        }
+      },
+      icon('send', 12),
+      'Oznacz jako wysłane'
+    );
+    const draftChip = h(
+      'button',
+      {
+        type: 'button',
+        class: 'chip chip-xs',
+        'aria-pressed': String(step.saveStatus === 'draft'),
+        onclick: () => {
+          step.saveStatus = 'draft';
+          sentChip.setAttribute('aria-pressed', 'false');
+          draftChip.setAttribute('aria-pressed', 'true');
+        }
+      },
+      'Zapisz jako szkic'
+    );
+    const statusChips = h('div', { class: 'chip-group' }, sentChip, draftChip);
+
+    const supHeader = sup
+      ? h(
+          'div',
+          { class: 'summary-strip' },
+          h(
+            'div',
+            null,
+            h('strong', null, sup.name),
+            h('div', { class: 'line-row-sub' }, [sup.email, sup.phone, sup.delivery_days ? `Dostawy: ${sup.delivery_days}` : null].filter(Boolean).join(' · '))
+          ),
+          statusChips
+        )
+      : h(
+          'div',
+          { class: 'form-grid' },
+          field(
+            'Przypisz dostawcę dla tych produktów',
+            searchableSelect({
+              options: [
+                { value: '', label: 'Bez przypisanego dostawcy' },
+                ...suppliers.map((s) => ({
+                  value: String(s.id),
+                  label: s.name,
+                  sub: [s.nip ? `NIP ${s.nip}` : null, s.delivery_days || null].filter(Boolean).join(' · ')
+                }))
+              ],
+              value: step.supplierId ? String(step.supplierId) : '',
+              placeholder: 'Wybierz dostawcę...',
+              searchPlaceholder: 'Szukaj dostawcy...',
+              onChange: (val) => {
+                step.supplierId = val ? Number(val) : '';
+                const picked = getSup(step);
+                if (picked) {
+                  step.supplierName = picked.name;
+                  if (picked.shop_id) step.shopId = picked.shop_id;
+                }
+                paintStepsBar();
+                paintSummary();
+              }
+            }).el
+          ),
+          field('Status zapisu', statusChips)
+        );
+
+    const metaFields = h(
+      'div',
+      { class: 'form-grid' },
+      field('Data dostawy', h('input', { type: 'date', class: 'input', value: step.expectedDate, onchange: (e) => { step.expectedDate = e.target.value; msgEditor.syncFromContext(false); } })),
+      field('Uwagi', h('input', { type: 'text', class: 'input', placeholder: 'Opcjonalne uwagi', value: step.notes, oninput: (e) => { step.notes = e.target.value; msgEditor.syncFromContext(false); } }))
+    );
+
+    paintLines();
+    bodySlot.replaceChildren(supHeader, metaFields, linesWrap, summaryWrap, msgEditor.el);
+  }
+
+  function paintAll() {
+    paintStepsBar();
+    paintStepBody();
+    paintFooter();
+  }
+
+  const { close } = openModal({
+    title: `Zamówienia dla ${steps.length} dostawców`,
+    wide: true,
+    body: h('div', { class: 'view', style: { gap: '14px' } }, stepsBarSlot, bodySlot),
+    footer: footerSlot
+  });
+
+  paintAll();
 }
 
 export async function openProductSuppliersModal(product, suppliers = null) {
@@ -1415,22 +2517,27 @@ export async function openProductSuppliersModal(product, suppliers = null) {
     );
   }
 
-  const supSelect = h(
-    'select',
-    {
-      class: 'select',
-      onchange: (e) => {
-        addState.supplier_id = e.target.value;
-        const sup = suppliers.find((s) => String(s.id) === String(addState.supplier_id));
-        if (sup?.lead_time_days != null) {
-          addState.lead_time_days = sup.lead_time_days;
-          leadInput.value = String(sup.lead_time_days);
-        }
+  const supPicker = searchableSelect({
+    options: [
+      { value: '', label: 'Wybierz dostawcę...' },
+      ...suppliers.map((s) => ({
+        value: String(s.id),
+        label: s.name,
+        sub: [s.nip ? `NIP ${s.nip}` : null, s.delivery_days ? `Dostawy: ${s.delivery_days}` : null].filter(Boolean).join(' · ')
+      }))
+    ],
+    value: addState.supplier_id,
+    placeholder: 'Wybierz dostawcę...',
+    searchPlaceholder: 'Szukaj dostawcy...',
+    onChange: (val) => {
+      addState.supplier_id = val;
+      const sup = suppliers.find((s) => String(s.id) === String(addState.supplier_id));
+      if (sup?.lead_time_days != null) {
+        addState.lead_time_days = sup.lead_time_days;
+        leadInput.value = String(sup.lead_time_days);
       }
-    },
-    h('option', { value: '' }, 'Wybierz dostawcę...'),
-    suppliers.map((s) => h('option', { value: String(s.id) }, s.name))
-  );
+    }
+  });
   const priceInput = h('input', {
     type: 'number',
     class: 'input',
@@ -1460,7 +2567,7 @@ export async function openProductSuppliersModal(product, suppliers = null) {
         is_primary: addState.is_primary
       });
       if (res?.item) current = res.item;
-      supSelect.value = '';
+      supPicker.setValue('');
       addState.supplier_id = '';
       renderLinks();
       emit('data-changed');
@@ -1485,7 +2592,7 @@ export async function openProductSuppliersModal(product, suppliers = null) {
         h(
           'div',
           { class: 'form-grid-3' },
-          field('Dostawca', supSelect),
+          field('Dostawca', supPicker.el),
           field('Cena zakupu netto (zł)', priceInput),
           field('Czas dostawy (dni)', leadInput)
         ),
@@ -1505,16 +2612,26 @@ export async function openProductSuppliersModal(product, suppliers = null) {
 }
 
 export async function openProductModal(product = null, { categories = [], suppliers = null } = {}) {
-  if (!suppliers) {
-    try {
-      const res = await api.get('/suppliers');
-      suppliers = res?.items || [];
-    } catch {
-      suppliers = [];
-    }
+  const [supResult, catResult] = await Promise.all([
+    suppliers ? Promise.resolve(suppliers) : api.get('/suppliers').then((r) => r?.items || []).catch(() => []),
+    api.get('/categories').then((r) => r?.items || []).catch(() => [])
+  ]);
+  suppliers = supResult;
+
+  const catMap = new Map();
+  for (const c of catResult || []) {
+    if (!c?.name) continue;
+    catMap.set(c.name, { name: c.name, icon_key: c.icon_key || null, count: Number(c.product_count ?? c.count ?? 0) });
+  }
+  for (const rawName of [...(categories || []), product?.category || '']) {
+    if (!rawName || catMap.has(rawName)) continue;
+    catMap.set(rawName, { name: rawName, icon_key: null, count: null });
   }
 
   const isEdit = Boolean(product?.id);
+  const rawVat = product?.vat_rate ?? 23;
+  const initialVatPct = Number(rawVat) > 0 && Number(rawVat) <= 1 ? round2(Number(rawVat) * 100) : round2(Number(rawVat));
+
   const f = {
     shop_id: product?.shop_id || store.activeShopId,
     name: product?.name || '',
@@ -1530,7 +2647,7 @@ export async function openProductModal(product = null, { categories = [], suppli
     unit: product?.unit || 'szt',
     purchase_price: product?.purchase_price ?? 0,
     sell_price: product?.sell_price ?? 0,
-    vat_rate: product?.vat_rate ?? 0.23,
+    vat_pct: Number.isFinite(initialVatPct) ? initialVatPct : 23,
     stock_qty: product?.stock_qty ?? 0,
     min_stock: product?.min_stock ?? 5,
     shelf_life_days: product?.shelf_life_days ?? '',
@@ -1543,40 +2660,214 @@ export async function openProductModal(product = null, { categories = [], suppli
         .filter((s) => !s.is_primary && String(s.supplier_id) !== String(f.supplier_id))
         .map((s) => ({
           supplier_id: Number(s.supplier_id),
+          sales_rep_id: s.sales_rep_id ? Number(s.sales_rep_id) : null,
           supplier_name: s.supplier_name || suppliers.find((x) => x.id === s.supplier_id)?.name || '',
           purchase_price: Number(s.purchase_price ?? f.purchase_price) || 0,
           lead_time_days: Number(s.lead_time_days ?? 2) || 2
         }))
     : [];
 
-  const catListId = 'cat-datalist-modal';
-  const vatVal = Number(f.vat_rate) > 1 ? Number(f.vat_rate) / 100 : Number(f.vat_rate);
-  const repSelect = h('select', { class: 'select', onchange: (e) => { f.sales_rep_id = e.target.value; } });
   const extraSupWrap = h('div', { class: 'view', style: { gap: '8px' } });
 
-  function fillReps() {
-    const sup = suppliers.find((s) => String(s.id) === String(f.supplier_id));
-    const reps = sup ? sup.reps || [] : suppliers.flatMap((s) => s.reps || []);
-    repSelect.replaceChildren(
-      h('option', { value: '' }, 'Brak'),
-      ...reps.map((r) => h('option', { value: String(r.id), selected: String(r.id) === String(f.sales_rep_id) }, r.full_name))
+  function buildCategoryOptions() {
+    const sorted = [...catMap.values()].sort((a, b) => a.name.localeCompare(b.name, 'pl'));
+    return [
+      { value: '', label: 'Bez kategorii', iconName: 'tag' },
+      ...sorted.map((c) => ({
+        value: c.name,
+        label: c.name,
+        categoryName: c.name,
+        iconKey: c.icon_key,
+        count: c.count
+      }))
+    ];
+  }
+
+  const catPicker = searchableSelect({
+    options: buildCategoryOptions(),
+    value: f.category,
+    placeholder: 'Wybierz kategorię...',
+    searchPlaceholder: 'Szukaj kategorii...',
+    showIcons: true,
+    addNewLabel: 'Dodaj kategorię',
+    onChange: (val) => {
+      f.category = val;
+    },
+    onAddNew: () => {
+      openNewCategoryModal({
+        shopId: f.shop_id,
+        onCreated: (item) => {
+          if (item?.name) {
+            catMap.set(item.name, { name: item.name, icon_key: item.icon_key || null, count: 0 });
+            f.category = item.name;
+            catPicker.setOptions(buildCategoryOptions());
+            catPicker.setValue(item.name);
+          }
+        }
+      });
+    }
+  });
+
+  const UNIT_PRESETS = ['szt', 'kg', 'g', 'l', 'ml', 'op', 'kpl', 'm', 'm2', 'para', 'rolka'];
+  const unitPillsWrap = h('div', { class: 'unit-pills-wrap' });
+  const unitCustomInput = h('input', {
+    type: 'text',
+    class: 'input unit-custom-input',
+    placeholder: 'Własna jednostka',
+    value: f.unit,
+    'aria-label': 'Jednostka miary',
+    oninput: (e) => {
+      f.unit = e.target.value;
+      paintUnitPills();
+    }
+  });
+
+  function paintUnitPills() {
+    const cur = String(f.unit || '').trim().toLowerCase();
+    unitPillsWrap.replaceChildren(
+      ...UNIT_PRESETS.map((u) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'chip chip-xs',
+            'aria-pressed': String(cur === u),
+            onclick: () => {
+              f.unit = u;
+              unitCustomInput.value = u;
+              paintUnitPills();
+            }
+          },
+          u
+        )
+      )
     );
   }
-  fillReps();
+  paintUnitPills();
+
+  const VAT_PRESETS = [0, 5, 8, 23];
+  const vatPillsWrap = h('div', { class: 'chip-group' });
+  const vatCustomInput = h('input', {
+    type: 'number',
+    class: 'input vat-num-input',
+    min: '0',
+    max: '100',
+    step: '0.5',
+    value: String(f.vat_pct),
+    'aria-label': 'Własna stawka VAT w procentach',
+    oninput: (e) => {
+      f.vat_pct = Math.max(0, Math.min(100, toNum(e.target.value)));
+      paintVatPills();
+    }
+  });
+
+  function paintVatPills() {
+    const cur = Number(f.vat_pct);
+    vatPillsWrap.replaceChildren(
+      ...VAT_PRESETS.map((rate) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'chip chip-xs',
+            'aria-pressed': String(Math.abs(cur - rate) < 0.01),
+            onclick: () => {
+              f.vat_pct = rate;
+              vatCustomInput.value = String(rate);
+              paintVatPills();
+            }
+          },
+          `${rate}%`
+        )
+      )
+    );
+  }
+  paintVatPills();
+
+  function buildRepOptions() {
+    const sup = suppliers.find((s) => String(s.id) === String(f.supplier_id));
+    const supReps = sup ? (sup.reps || []).map((r) => ({ ...r, _supName: sup.name, _priority: true })) : [];
+    const seen = new Set(supReps.map((r) => String(r.id)));
+    const otherReps = suppliers.flatMap((s) =>
+      (s.reps || [])
+        .filter((r) => !seen.has(String(r.id)))
+        .map((r) => ({ ...r, _supName: s.name, _priority: false }))
+    );
+    const list = sup && supReps.length ? [...supReps, ...otherReps] : [...supReps, ...otherReps];
+    return [
+      { value: '', label: 'Brak przedstawiciela' },
+      ...list.map((r) => ({
+        value: String(r.id),
+        label: r.full_name,
+        sub: [r.brand_scope, r._supName, r.phone].filter(Boolean).join(' · '),
+        keywords: [r.full_name, r.brand_scope, r._supName, r.phone, r.email].filter(Boolean).join(' ')
+      }))
+    ];
+  }
+
+  const repPicker = searchableSelect({
+    options: buildRepOptions(),
+    value: f.sales_rep_id ? String(f.sales_rep_id) : '',
+    placeholder: 'Wybierz przedstawiciela...',
+    searchPlaceholder: 'Szukaj po imieniu, nazwisku lub marce...',
+    onChange: (val) => {
+      f.sales_rep_id = val;
+    }
+  });
+
+  const primarySupPicker = searchableSelect({
+    options: [
+      { value: '', label: 'Brak dostawcy' },
+      ...suppliers.map((s) => ({
+        value: String(s.id),
+        label: isMultiShop() && s.shop_name ? `${s.name} (${s.shop_name})` : s.name,
+        sub: [s.nip ? `NIP ${s.nip}` : null, s.delivery_days ? `Dostawy: ${s.delivery_days}` : null].filter(Boolean).join(' · '),
+        keywords: [s.name, s.nip, s.email, s.phone, s.shop_name].filter(Boolean).join(' ')
+      }))
+    ],
+    value: f.supplier_id ? String(f.supplier_id) : '',
+    placeholder: 'Wybierz głównego dostawcę...',
+    searchPlaceholder: 'Wpisz nazwę hurtowni lub NIP...',
+    onChange: (val) => {
+      f.supplier_id = val;
+      const pickedSup = suppliers.find((s) => String(s.id) === String(val));
+      const repIds = new Set((pickedSup?.reps || []).map((r) => String(r.id)));
+      if (f.sales_rep_id && pickedSup && repIds.size > 0 && !repIds.has(String(f.sales_rep_id))) {
+        f.sales_rep_id = '';
+      }
+      repPicker.setOptions(buildRepOptions());
+      repPicker.setValue(f.sales_rep_id ? String(f.sales_rep_id) : '');
+      renderExtraSuppliers();
+    }
+  });
 
   function renderExtraSuppliers() {
-    const addSupSelect = h(
-      'select',
-      { class: 'select', style: { minHeight: '34px', padding: '4px 10px' } },
-      h('option', { value: '' }, 'Dodaj kolejnego dostawcę...'),
-      suppliers
-        .filter((s) => String(s.id) !== String(f.supplier_id) && !extraSuppliers.some((e) => e.supplier_id === s.id))
-        .map((s) => h('option', { value: String(s.id) }, s.name))
+    let pickedExtraId = '';
+    const available = suppliers.filter(
+      (s) => String(s.id) !== String(f.supplier_id) && !extraSuppliers.some((e) => e.supplier_id === s.id)
     );
+    const addSupPicker = searchableSelect({
+      options: [
+        { value: '', label: 'Dodaj kolejnego dostawcę...' },
+        ...available.map((s) => ({
+          value: String(s.id),
+          label: s.name,
+          sub: [s.nip ? `NIP ${s.nip}` : null, s.delivery_days || null].filter(Boolean).join(' · ')
+        }))
+      ],
+      value: '',
+      placeholder: 'Dodaj kolejnego dostawcę...',
+      searchPlaceholder: 'Szukaj dostawcy...',
+      onChange: (val) => {
+        pickedExtraId = val;
+        const sup = suppliers.find((s) => String(s.id) === String(val));
+        if (sup?.lead_time_days != null) addLeadInput.value = String(sup.lead_time_days);
+      }
+    });
     const addPriceInput = h('input', {
       type: 'number',
       class: 'input',
-      style: { minHeight: '34px', padding: '4px 10px' },
+      style: { minHeight: '36px', padding: '4px 10px' },
       step: '0.01',
       min: '0',
       placeholder: 'Cena zakupu',
@@ -1585,7 +2876,7 @@ export async function openProductModal(product = null, { categories = [], suppli
     const addLeadInput = h('input', {
       type: 'number',
       class: 'input',
-      style: { minHeight: '34px', padding: '4px 10px' },
+      style: { minHeight: '36px', padding: '4px 10px' },
       min: '0',
       placeholder: 'Dni',
       value: '2'
@@ -1627,7 +2918,7 @@ export async function openProductModal(product = null, { categories = [], suppli
       h(
         'div',
         { class: 'sup-inline-add' },
-        addSupSelect,
+        addSupPicker.el,
         addPriceInput,
         addLeadInput,
         h(
@@ -1636,7 +2927,7 @@ export async function openProductModal(product = null, { categories = [], suppli
             type: 'button',
             class: 'btn btn-soft btn-sm',
             onclick: () => {
-              const sid = Number(addSupSelect.value);
+              const sid = Number(pickedExtraId);
               if (!sid) return;
               const sup = suppliers.find((s) => s.id === sid);
               extraSuppliers.push({
@@ -1656,7 +2947,9 @@ export async function openProductModal(product = null, { categories = [], suppli
   }
   renderExtraSuppliers();
 
+  let saving = false;
   async function save() {
+    if (saving) return;
     if (!f.name.trim()) {
       toast('Podaj nazwę produktu', 'crit');
       return;
@@ -1667,7 +2960,7 @@ export async function openProductModal(product = null, { categories = [], suppli
       suppliersPayload.push({
         supplier_id: Number(f.supplier_id),
         sales_rep_id: f.sales_rep_id ? Number(f.sales_rep_id) : null,
-        purchase_price: round2(toNum(f.purchase_price)),
+        purchase_price: Math.max(0, round2(toNum(f.purchase_price))),
         lead_time_days: primarySup?.lead_time_days ?? 2,
         is_primary: true
       });
@@ -1676,13 +2969,15 @@ export async function openProductModal(product = null, { categories = [], suppli
       if (String(es.supplier_id) === String(f.supplier_id)) continue;
       suppliersPayload.push({
         supplier_id: es.supplier_id,
-        purchase_price: round2(es.purchase_price),
+        sales_rep_id: es.sales_rep_id ?? null,
+        purchase_price: Math.max(0, round2(es.purchase_price)),
         lead_time_days: es.lead_time_days,
         is_primary: false
       });
     }
 
     const skuVal = f.sku.trim() || (!isEdit ? `SKU-${Date.now().toString().slice(-6)}` : undefined);
+    const shelfRaw = String(f.shelf_life_days ?? '').trim();
     const payload = {
       shop_id: !isEdit ? f.shop_id || undefined : undefined,
       name: f.name.trim(),
@@ -1696,16 +2991,17 @@ export async function openProductModal(product = null, { categories = [], suppli
       category: f.category.trim() || 'Bez kategorii',
       subcategory: f.subcategory.trim(),
       unit: f.unit.trim() || 'szt',
-      purchase_price: round2(toNum(f.purchase_price)),
-      sell_price: round2(toNum(f.sell_price)),
-      vat_rate: Number(f.vat_rate) <= 1 ? Math.round(Number(f.vat_rate) * 100) : Number(f.vat_rate),
-      stock_qty: round2(toNum(f.stock_qty)),
-      min_stock: round2(toNum(f.min_stock)),
-      shelf_life_days: f.shelf_life_days === '' ? null : Math.max(1, Math.round(toNum(f.shelf_life_days))),
+      purchase_price: Math.max(0, round2(toNum(f.purchase_price))),
+      sell_price: Math.max(0, round2(toNum(f.sell_price))),
+      vat_rate: Math.max(0, Math.min(100, round2(toNum(f.vat_pct)))),
+      stock_qty: Math.max(0, round2(toNum(f.stock_qty))),
+      min_stock: Math.max(0, round2(toNum(f.min_stock))),
+      shelf_life_days: shelfRaw === '' ? null : Math.max(0, Math.round(toNum(shelfRaw))),
       supplier_id: f.supplier_id ? Number(f.supplier_id) : null,
       sales_rep_id: f.sales_rep_id ? Number(f.sales_rep_id) : null,
-      suppliers: suppliersPayload.length ? suppliersPayload : undefined
+      suppliers: suppliersPayload
     };
+    saving = true;
     try {
       if (isEdit) await api.put(`/products/${product.id}`, payload);
       else await api.post('/products', payload);
@@ -1714,6 +3010,8 @@ export async function openProductModal(product = null, { categories = [], suppli
       toast(isEdit ? 'Zapisano produkt' : 'Dodano produkt', 'ok');
     } catch (err) {
       toastError(err);
+    } finally {
+      saving = false;
     }
   }
 
@@ -1735,63 +3033,92 @@ export async function openProductModal(product = null, { categories = [], suppli
     }
   }
 
+  function modalSection(icName, title, ...children) {
+    return h(
+      'section',
+      { class: 'prod-modal-section' },
+      h('h3', { class: 'prod-modal-sec-head' }, icon(icName, 15), title),
+      ...children
+    );
+  }
+
   const form = h(
     'div',
-    { class: 'view', style: { gap: '14px' } },
-    h(
-      'div',
-      { class: 'form-grid' },
-      h('datalist', { id: catListId }, categories.map((c) => h('option', { value: c }))),
-      !isEdit && shopPickerField(f.shop_id, (id) => { f.shop_id = id; }),
-      field('Nazwa produktu', h('input', { type: 'text', class: 'input', value: f.name, oninput: (e) => { f.name = e.target.value; } }), true),
-      field('Marka', h('input', { type: 'text', class: 'input', value: f.brand, oninput: (e) => { f.brand = e.target.value; } })),
-      field('Producent', h('input', { type: 'text', class: 'input', value: f.manufacturer, oninput: (e) => { f.manufacturer = e.target.value; } })),
-      field('Wielkość / wariant', h('input', { type: 'text', class: 'input', placeholder: 'np. 1L, 250g', value: f.variant_size, oninput: (e) => { f.variant_size = e.target.value; } })),
-      field('Opakowanie zbiorcze', h('input', { type: 'number', class: 'input', min: '1', value: String(f.pack_size), oninput: (e) => { f.pack_size = e.target.value; } })),
-      field('SKU', h('input', { type: 'text', class: 'input', value: f.sku, oninput: (e) => { f.sku = e.target.value; } })),
-      field('EAN', h('input', { type: 'text', class: 'input', value: f.ean, oninput: (e) => { f.ean = e.target.value; } })),
-      field('Kategoria', h('input', { type: 'text', class: 'input', list: catListId, value: f.category, oninput: (e) => { f.category = e.target.value; } })),
-      field('Podkategoria', h('input', { type: 'text', class: 'input', value: f.subcategory, oninput: (e) => { f.subcategory = e.target.value; } })),
-      field('Cena zakupu netto (zł)', h('input', { type: 'number', class: 'input', step: '0.01', value: String(f.purchase_price), oninput: (e) => { f.purchase_price = e.target.value; } })),
-      field('Cena sprzedaży brutto (zł)', h('input', { type: 'number', class: 'input', step: '0.01', value: String(f.sell_price), oninput: (e) => { f.sell_price = e.target.value; } })),
-      field(
-        'Stawka VAT',
-        h(
-          'select',
-          { class: 'select', onchange: (e) => { f.vat_rate = Number(e.target.value); } },
-          [
-            { v: 0.05, l: '5%' },
-            { v: 0.08, l: '8%' },
-            { v: 0.23, l: '23%' },
-            { v: 0, l: '0%' }
-          ].map((o) => h('option', { value: String(o.v), selected: Math.abs(vatVal - o.v) < 0.01 }, o.l))
-        )
-      ),
-      field('Jednostka', h('input', { type: 'text', class: 'input', value: f.unit, oninput: (e) => { f.unit = e.target.value; } })),
-      field('Stan obecny', h('input', { type: 'number', class: 'input', step: '0.1', value: String(f.stock_qty), oninput: (e) => { f.stock_qty = e.target.value; } })),
-      field('Stan minimalny', h('input', { type: 'number', class: 'input', step: '0.1', value: String(f.min_stock), oninput: (e) => { f.min_stock = e.target.value; } })),
-      field(
-        'Główny dostawca',
-        h(
-          'select',
-          {
-            class: 'select',
-            onchange: (e) => {
-              f.supplier_id = e.target.value;
-              f.sales_rep_id = '';
-              fillReps();
-              renderExtraSuppliers();
-            }
-          },
-          h('option', { value: '' }, 'Brak'),
-          suppliers.map((s) => h('option', { value: String(s.id), selected: String(s.id) === String(f.supplier_id) }, s.name))
-        )
-      ),
-      field('Przedstawiciel', repSelect),
-      field('PLU', h('input', { type: 'text', class: 'input', value: f.plu, oninput: (e) => { f.plu = e.target.value; } })),
-      field('Termin przydatności (dni)', h('input', { type: 'number', class: 'input', min: '0', value: String(f.shelf_life_days), oninput: (e) => { f.shelf_life_days = e.target.value; } }))
+    { class: 'view', style: { gap: '16px' } },
+    modalSection(
+      'package',
+      'Dane produktu',
+      h(
+        'div',
+        { class: 'form-grid' },
+        !isEdit && shopPickerField(f.shop_id, (id) => { f.shop_id = id; }),
+        field('Nazwa produktu', h('input', { type: 'text', class: 'input', value: f.name, oninput: (e) => { f.name = e.target.value; } }), true),
+        field('Marka', h('input', { type: 'text', class: 'input', value: f.brand, oninput: (e) => { f.brand = e.target.value; } })),
+        field('Producent', h('input', { type: 'text', class: 'input', value: f.manufacturer, oninput: (e) => { f.manufacturer = e.target.value; } })),
+        field('Wielkość / wariant', h('input', { type: 'text', class: 'input', placeholder: 'np. 1L, 250g', value: f.variant_size, oninput: (e) => { f.variant_size = e.target.value; } })),
+        field('Opakowanie zbiorcze', h('input', { type: 'number', class: 'input', min: '1', value: String(f.pack_size), oninput: (e) => { f.pack_size = e.target.value; } })),
+        field('SKU', h('input', { type: 'text', class: 'input', value: f.sku, oninput: (e) => { f.sku = e.target.value; } })),
+        field('EAN', h('input', { type: 'text', class: 'input', value: f.ean, oninput: (e) => { f.ean = e.target.value; } })),
+        field('PLU', h('input', { type: 'text', class: 'input', value: f.plu, oninput: (e) => { f.plu = e.target.value; } }))
+      )
     ),
-    extraSupWrap
+    modalSection(
+      'tag',
+      'Kategoria i jednostka',
+      h(
+        'div',
+        { class: 'form-grid' },
+        field('Kategoria', catPicker.el),
+        field('Podkategoria', h('input', { type: 'text', class: 'input', value: f.subcategory, oninput: (e) => { f.subcategory = e.target.value; } })),
+        field(
+          'Jednostka',
+          h('div', { class: 'unit-control-box' }, unitPillsWrap, unitCustomInput),
+          true
+        )
+      )
+    ),
+    modalSection(
+      'banknote',
+      'Ceny i VAT',
+      h(
+        'div',
+        { class: 'form-grid' },
+        field('Cena zakupu netto (zł)', h('input', { type: 'number', class: 'input', step: '0.01', min: '0', value: String(f.purchase_price), oninput: (e) => { f.purchase_price = e.target.value; } })),
+        field('Cena sprzedaży brutto (zł)', h('input', { type: 'number', class: 'input', step: '0.01', min: '0', value: String(f.sell_price), oninput: (e) => { f.sell_price = e.target.value; } })),
+        field(
+          'Stawka VAT',
+          h(
+            'div',
+            { class: 'vat-control-row' },
+            vatPillsWrap,
+            suffixedInput(vatCustomInput, '%')
+          ),
+          true
+        )
+      )
+    ),
+    modalSection(
+      'layers',
+      'Stan magazynowy',
+      h(
+        'div',
+        { class: 'form-grid-3' },
+        field('Stan obecny', h('input', { type: 'number', class: 'input', step: '0.1', min: '0', value: String(f.stock_qty), oninput: (e) => { f.stock_qty = e.target.value; } })),
+        field('Stan minimalny', h('input', { type: 'number', class: 'input', step: '0.1', min: '0', value: String(f.min_stock), oninput: (e) => { f.min_stock = e.target.value; } })),
+        field('Termin przydatności (dni)', h('input', { type: 'number', class: 'input', min: '0', value: String(f.shelf_life_days), oninput: (e) => { f.shelf_life_days = e.target.value; } }))
+      )
+    ),
+    modalSection(
+      'truck',
+      'Dostawcy i przedstawiciel',
+      h(
+        'div',
+        { class: 'form-grid' },
+        field('Główny dostawca', primarySupPicker.el),
+        field('Przedstawiciel handlowy', repPicker.el)
+      ),
+      extraSupWrap
+    )
   );
 
   const { close } = openModal({
@@ -1916,10 +3243,51 @@ export function openAutoCategorizeModal() {
   runPreview();
 }
 
-export function openBulkCategoryModal(productIds, categories = [], onDone = null) {
-  let category = categories[0] || '';
+export async function openBulkCategoryModal(productIds, categories = [], onDone = null) {
+  let apiCats = [];
+  try {
+    const res = await api.get('/categories');
+    apiCats = res?.items || [];
+  } catch {}
+  const catMap = new Map();
+  for (const c of apiCats) {
+    if (c?.name) catMap.set(c.name, { name: c.name, icon_key: c.icon_key || null, count: Number(c.product_count ?? 0) });
+  }
+  for (const rawName of categories || []) {
+    if (rawName && !catMap.has(rawName)) catMap.set(rawName, { name: rawName, icon_key: null, count: null });
+  }
+
+  function buildOpts() {
+    return [...catMap.values()]
+      .sort((a, b) => a.name.localeCompare(b.name, 'pl'))
+      .map((c) => ({ value: c.name, label: c.name, categoryName: c.name, iconKey: c.icon_key, count: c.count }));
+  }
+
+  let opts = buildOpts();
+  let category = opts[0]?.value || '';
   let subcategory = '';
-  const listId = 'bulk-cat-list';
+
+  const catPicker = searchableSelect({
+    options: opts,
+    value: category,
+    placeholder: 'Wybierz kategorię...',
+    searchPlaceholder: 'Szukaj kategorii...',
+    showIcons: true,
+    addNewLabel: 'Dodaj kategorię',
+    onChange: (val) => { category = val; },
+    onAddNew: () => {
+      openNewCategoryModal({
+        onCreated: (item) => {
+          if (item?.name) {
+            catMap.set(item.name, { name: item.name, icon_key: item.icon_key || null, count: 0 });
+            category = item.name;
+            catPicker.setOptions(buildOpts());
+            catPicker.setValue(item.name);
+          }
+        }
+      });
+    }
+  });
 
   async function save() {
     if (!category.trim()) {
@@ -1947,8 +3315,7 @@ export function openBulkCategoryModal(productIds, categories = [], onDone = null
     body: h(
       'div',
       { class: 'view', style: { gap: '12px' } },
-      h('datalist', { id: listId }, categories.map((c) => h('option', { value: c }))),
-      field('Kategoria', h('input', { type: 'text', class: 'input', list: listId, value: category, oninput: (e) => { category = e.target.value; } })),
+      field('Kategoria', catPicker.el),
       field('Podkategoria (opcjonalnie)', h('input', { type: 'text', class: 'input', value: subcategory, oninput: (e) => { subcategory = e.target.value; } }))
     ),
     footer: h(
@@ -2030,36 +3397,48 @@ export async function openSaleModal({ registers = null, prefill = null } = {}) {
       linesWrap.replaceChildren(h('div', { class: 'empty-state', style: { padding: '18px' } }, 'Wyszukaj i dodaj towary do paragonu'));
     } else {
       linesWrap.replaceChildren(
+        lineHeadRow([
+          { label: 'Produkt' },
+          { label: 'Ilość', right: true },
+          { label: 'Cena brutto (zł)', right: true },
+          { label: 'Wartość', right: true },
+          { label: '' }
+        ]),
         ...state.items.map((item, idx) => {
+          const step = qtyStepForUnit(item.unit);
           const lineTotal = h('div', { class: 'line-total' }, fmt.money(toNum(item.qty) * toNum(item.unit_price)));
+          const qtyInput = h('input', {
+            type: 'number',
+            class: 'line-input',
+            min: step === '0.5' ? '0.1' : '1',
+            step,
+            value: String(item.qty),
+            'aria-label': `Ilość ${item.name}`,
+            oninput: (e) => {
+              item.qty = Math.max(0, toNum(e.target.value));
+              lineTotal.textContent = fmt.money(item.qty * toNum(item.unit_price));
+              renderTotal();
+            }
+          });
+          const priceInput = h('input', {
+            type: 'number',
+            class: 'line-input',
+            min: '0',
+            step: '0.01',
+            value: String(round2(item.unit_price)),
+            'aria-label': `Cena ${item.name}`,
+            oninput: (e) => {
+              item.unit_price = Math.max(0, toNum(e.target.value));
+              lineTotal.textContent = fmt.money(toNum(item.qty) * item.unit_price);
+              renderTotal();
+            }
+          });
           return h(
             'div',
             { class: 'line-row' },
             h('div', { style: { minWidth: '0' } }, h('div', { class: 'line-row-name' }, item.name), h('div', { class: 'line-row-sub' }, item.stock_qty != null ? `Stan: ${fmt.num(item.stock_qty)} ${item.unit}` : item.unit)),
-            h('input', {
-              type: 'number',
-              class: 'line-input',
-              min: '0.01',
-              step: '1',
-              value: String(item.qty),
-              oninput: (e) => {
-                item.qty = Math.max(0, toNum(e.target.value));
-                lineTotal.textContent = fmt.money(item.qty * toNum(item.unit_price));
-                renderTotal();
-              }
-            }),
-            h('input', {
-              type: 'number',
-              class: 'line-input',
-              min: '0',
-              step: '0.01',
-              value: String(round2(item.unit_price)),
-              oninput: (e) => {
-                item.unit_price = Math.max(0, toNum(e.target.value));
-                lineTotal.textContent = fmt.money(toNum(item.qty) * item.unit_price);
-                renderTotal();
-              }
-            }),
+            suffixedInput(qtyInput, item.unit || 'szt'),
+            suffixedInput(priceInput, 'zł'),
             lineTotal,
             h('button', { type: 'button', class: 'btn btn-ghost btn-icon', 'aria-label': 'Usuń', onclick: () => { state.items.splice(idx, 1); renderLines(); } }, icon('x', 14))
           );
@@ -2186,36 +3565,48 @@ export async function openReceiptModal({ suppliers = null, prefill = null } = {}
       linesWrap.replaceChildren(h('div', { class: 'empty-state', style: { padding: '18px' } }, 'Wyszukaj towary z dostawy'));
     } else {
       linesWrap.replaceChildren(
+        lineHeadRow([
+          { label: 'Produkt' },
+          { label: 'Ilość', right: true },
+          { label: 'Cena netto (zł)', right: true },
+          { label: 'Wartość', right: true },
+          { label: '' }
+        ]),
         ...state.items.map((item, idx) => {
+          const step = qtyStepForUnit(item.unit);
           const lineTotal = h('div', { class: 'line-total' }, fmt.money(toNum(item.qty) * toNum(item.unit_cost)));
+          const qtyInput = h('input', {
+            type: 'number',
+            class: 'line-input',
+            min: step === '0.5' ? '0.1' : '1',
+            step,
+            value: String(item.qty),
+            'aria-label': `Ilość ${item.name}`,
+            oninput: (e) => {
+              item.qty = Math.max(0, toNum(e.target.value));
+              lineTotal.textContent = fmt.money(item.qty * toNum(item.unit_cost));
+              renderTotal();
+            }
+          });
+          const costInput = h('input', {
+            type: 'number',
+            class: 'line-input',
+            min: '0',
+            step: '0.01',
+            value: String(round2(item.unit_cost)),
+            'aria-label': `Cena netto ${item.name}`,
+            oninput: (e) => {
+              item.unit_cost = Math.max(0, toNum(e.target.value));
+              lineTotal.textContent = fmt.money(toNum(item.qty) * item.unit_cost);
+              renderTotal();
+            }
+          });
           return h(
             'div',
             { class: 'line-row' },
             h('div', { style: { minWidth: '0' } }, h('div', { class: 'line-row-name' }, item.name), h('div', { class: 'line-row-sub' }, item.sku || item.unit)),
-            h('input', {
-              type: 'number',
-              class: 'line-input',
-              min: '0.01',
-              step: '1',
-              value: String(item.qty),
-              oninput: (e) => {
-                item.qty = Math.max(0, toNum(e.target.value));
-                lineTotal.textContent = fmt.money(item.qty * toNum(item.unit_cost));
-                renderTotal();
-              }
-            }),
-            h('input', {
-              type: 'number',
-              class: 'line-input',
-              min: '0',
-              step: '0.01',
-              value: String(round2(item.unit_cost)),
-              oninput: (e) => {
-                item.unit_cost = Math.max(0, toNum(e.target.value));
-                lineTotal.textContent = fmt.money(toNum(item.qty) * item.unit_cost);
-                renderTotal();
-              }
-            }),
+            suffixedInput(qtyInput, item.unit || 'szt'),
+            suffixedInput(costInput, 'zł'),
             lineTotal,
             h('button', { type: 'button', class: 'btn btn-ghost btn-icon', 'aria-label': 'Usuń', onclick: () => { state.items.splice(idx, 1); renderLines(); } }, icon('x', 14))
           );
@@ -2274,12 +3665,20 @@ export async function openReceiptModal({ suppliers = null, prefill = null } = {}
         shopPickerField(state.shopId, (id) => { state.shopId = id; }),
         field(
           'Dostawca',
-          h(
-            'select',
-            { class: 'select', onchange: (e) => { state.supplierId = e.target.value; } },
-            h('option', { value: '' }, 'Bez dostawcy'),
-            suppliers.map((s) => h('option', { value: String(s.id), selected: String(s.id) === String(state.supplierId) }, s.name))
-          )
+          searchableSelect({
+            options: [
+              { value: '', label: 'Bez dostawcy' },
+              ...suppliers.map((s) => ({
+                value: String(s.id),
+                label: s.name,
+                sub: s.nip ? `NIP ${s.nip}` : ''
+              }))
+            ],
+            value: state.supplierId ? String(state.supplierId) : '',
+            placeholder: 'Wybierz dostawcę...',
+            searchPlaceholder: 'Szukaj dostawcy...',
+            onChange: (val) => { state.supplierId = val; }
+          }).el
         ),
         field('Numer dokumentu', h('input', { type: 'text', class: 'input', placeholder: 'Auto PZ/...', value: state.docNumber, oninput: (e) => { state.docNumber = e.target.value; } })),
         field('Uwagi', h('input', { type: 'text', class: 'input', value: state.notes, oninput: (e) => { state.notes = e.target.value; } }), true)
@@ -2298,144 +3697,110 @@ export async function openReceiptModal({ suppliers = null, prefill = null } = {}
   closeModal = close;
 }
 
-export function openSupplierModal() {
-  const f = {
-    shop_id: store.activeShopId,
-    name: '',
-    nip: '',
-    email: '',
-    phone: '',
-    lead_time_days: 2,
-    delivery_days: 'Wt, Pt',
-    cutoff_hour: '14:00',
-    min_order_pln: 500,
-    payment_terms_days: 14,
-    notes: ''
-  };
+function buildVisitScheduleControl(initialValue, onChange) {
+  const raw = String(initialValue || '');
+  const low = raw.toLowerCase();
+  let freq = low.includes('telefon')
+    ? 'on_call'
+    : low.includes('2')
+      ? 'biweekly'
+      : 'weekly';
+  let daysVal = parseWeekdaySelection(raw).join(', ');
 
-  async function save() {
-    if (!f.name.trim()) {
-      toast('Podaj nazwę dostawcy', 'crit');
-      return;
+  const FREQ_OPTIONS = [
+    { id: 'weekly', label: 'Co tydzień' },
+    { id: 'biweekly', label: 'Co 2 tygodnie' },
+    { id: 'on_call', label: 'Na telefon' }
+  ];
+
+  function serialize() {
+    if (freq === 'on_call') {
+      return daysVal ? `${daysVal} (na telefon)` : 'Na telefon';
     }
-    try {
-      await api.post('/suppliers', {
-        shop_id: f.shop_id || undefined,
-        name: f.name.trim(),
-        nip: f.nip.trim(),
-        email: f.email.trim(),
-        phone: f.phone.trim(),
-        lead_time_days: Math.max(0, Math.round(toNum(f.lead_time_days))),
-        delivery_days: f.delivery_days.trim(),
-        cutoff_hour: f.cutoff_hour.trim(),
-        min_order_pln: round2(toNum(f.min_order_pln)),
-        payment_terms_days: Math.max(0, Math.round(toNum(f.payment_terms_days))),
-        notes: f.notes.trim()
-      });
-      close();
-      emit('data-changed');
-      toast('Dodano dostawcę', 'ok');
-    } catch (err) {
-      toastError(err);
-    }
+    if (!daysVal) return '';
+    if (freq === 'biweekly') return `${daysVal} (co 2 tyg.)`;
+    return `${daysVal} (co tydzień)`;
   }
 
-  const { close } = openModal({
-    title: 'Nowy dostawca',
-    body: h(
-      'div',
-      { class: 'form-grid' },
-      shopPickerField(f.shop_id, (id) => { f.shop_id = id; }),
-      field('Nazwa dostawcy', h('input', { type: 'text', class: 'input', oninput: (e) => { f.name = e.target.value; } }), true),
-      field('NIP', h('input', { type: 'text', class: 'input', oninput: (e) => { f.nip = e.target.value; } })),
-      field('Telefon', h('input', { type: 'text', class: 'input', oninput: (e) => { f.phone = e.target.value; } })),
-      field('E-mail', h('input', { type: 'email', class: 'input', oninput: (e) => { f.email = e.target.value; } })),
-      field('Dni dostaw', h('input', { type: 'text', class: 'input', value: f.delivery_days, oninput: (e) => { f.delivery_days = e.target.value; } })),
-      field('Godzina graniczna', h('input', { type: 'text', class: 'input', value: f.cutoff_hour, oninput: (e) => { f.cutoff_hour = e.target.value; } })),
-      field('Czas dostawy (dni)', h('input', { type: 'number', class: 'input', value: String(f.lead_time_days), oninput: (e) => { f.lead_time_days = e.target.value; } })),
-      field('Minimum logistyczne (zł)', h('input', { type: 'number', class: 'input', value: String(f.min_order_pln), oninput: (e) => { f.min_order_pln = e.target.value; } })),
-      field('Termin płatności (dni)', h('input', { type: 'number', class: 'input', value: String(f.payment_terms_days), oninput: (e) => { f.payment_terms_days = e.target.value; } })),
-      field('Uwagi', h('input', { type: 'text', class: 'input', oninput: (e) => { f.notes = e.target.value; } }), true)
-    ),
-    footer: h(
-      'div',
-      { class: 'modal-foot-right' },
-      h('button', { type: 'button', class: 'btn', onclick: () => close() }, 'Anuluj'),
-      h('button', { type: 'button', class: 'btn btn-primary', onclick: save }, 'Dodaj dostawcę')
-    )
+  function emitChange() {
+    onChange(serialize());
+  }
+
+  const daysControl = weekdayPicker({
+    selectedDays: daysVal,
+    multiple: true,
+    onChange: (val) => {
+      daysVal = val;
+      if (daysVal && freq === 'on_call') {
+        freq = 'weekly';
+        paintFreq();
+      }
+      emitChange();
+    }
   });
+
+  const freqWrap = h('div', { class: 'chip-group' });
+  function paintFreq() {
+    freqWrap.replaceChildren(
+      ...FREQ_OPTIONS.map((opt) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'chip chip-xs',
+            'aria-pressed': String(freq === opt.id),
+            onclick: () => {
+              freq = opt.id;
+              if (freq === 'on_call') {
+                daysVal = '';
+                daysControl.setDays('');
+              }
+              paintFreq();
+              emitChange();
+            }
+          },
+          opt.label
+        )
+      )
+    );
+  }
+
+  paintFreq();
+  emitChange();
+
+  return h('div', { class: 'visit-schedule-box' }, daysControl.el, freqWrap);
 }
 
-export async function openSalesRepModal({ suppliers = null, defaultSupplierId = '' } = {}) {
-  if (!suppliers) {
-    try {
-      const res = await api.get('/suppliers');
-      suppliers = res?.items || [];
-    } catch {
-      suppliers = [];
-    }
-  }
-  const f = {
-    supplier_id: defaultSupplierId || suppliers[0]?.id || '',
-    full_name: '',
-    brand_scope: '',
-    phone: '',
-    email: '',
-    visit_day: 'Wtorek',
-    notes: ''
-  };
-
-  async function save() {
-    if (!f.full_name.trim() || !f.supplier_id) {
-      toast('Wybierz dostawcę i wpisz imię oraz nazwisko', 'crit');
-      return;
-    }
-    try {
-      await api.post('/sales-reps', {
-        supplier_id: Number(f.supplier_id),
-        full_name: f.full_name.trim(),
-        brand_scope: f.brand_scope.trim(),
-        phone: f.phone.trim(),
-        email: f.email.trim(),
-        visit_day: f.visit_day.trim(),
-        notes: f.notes.trim()
-      });
-      close();
-      emit('data-changed');
-      toast('Dodano przedstawiciela', 'ok');
-    } catch (err) {
-      toastError(err);
-    }
-  }
-
-  const { close } = openModal({
-    title: 'Nowy przedstawiciel',
-    body: h(
-      'div',
-      { class: 'form-grid' },
-      field(
-        'Dostawca',
-        h(
-          'select',
-          { class: 'select', onchange: (e) => { f.supplier_id = e.target.value; } },
-          suppliers.map((s) => h('option', { value: String(s.id), selected: String(s.id) === String(f.supplier_id) }, s.name))
-        ),
-        true
-      ),
-      field('Imię i nazwisko', h('input', { type: 'text', class: 'input', oninput: (e) => { f.full_name = e.target.value; } })),
-      field('Marki / asortyment', h('input', { type: 'text', class: 'input', placeholder: 'np. Mlekpol, Łaciate', oninput: (e) => { f.brand_scope = e.target.value; } })),
-      field('Telefon', h('input', { type: 'text', class: 'input', oninput: (e) => { f.phone = e.target.value; } })),
-      field('E-mail', h('input', { type: 'email', class: 'input', oninput: (e) => { f.email = e.target.value; } })),
-      field('Dzień wizyt', h('input', { type: 'text', class: 'input', value: f.visit_day, oninput: (e) => { f.visit_day = e.target.value; } })),
-      field('Uwagi', h('input', { type: 'text', class: 'input', oninput: (e) => { f.notes = e.target.value; } }))
+function buildOptionalMinOrderField(obj) {
+  return h(
+    'details',
+    { class: 'optional-details field-full', open: Number(obj.min_order_pln) > 0 || null },
+    h(
+      'summary',
+      { class: 'optional-details-sum' },
+      'Minimum logistyczne (opcjonalnie)',
+      icon('chevronDown', 13)
     ),
-    footer: h(
+    h(
       'div',
-      { class: 'modal-foot-right' },
-      h('button', { type: 'button', class: 'btn', onclick: () => close() }, 'Anuluj'),
-      h('button', { type: 'button', class: 'btn btn-primary', onclick: save }, 'Dodaj przedstawiciela')
+      { class: 'optional-details-body' },
+      field(
+        'Minimalna wartość zamówienia (zł)',
+        suffixedInput(
+          h('input', {
+            type: 'number',
+            class: 'input',
+            min: '0',
+            step: '10',
+            placeholder: 'np. 500 (zostaw puste jeśli brak)',
+            value: Number(obj.min_order_pln) > 0 ? String(obj.min_order_pln) : '',
+            oninput: (e) => { obj.min_order_pln = e.target.value; }
+          }),
+          'zł'
+        )
+      )
     )
-  });
+  );
 }
 
 export async function openSupplierOrRepModal() {
@@ -2455,7 +3820,7 @@ export async function openSupplierOrRepModal() {
     lead_time_days: 2,
     delivery_days: 'Wt, Pt',
     cutoff_hour: '14:00',
-    min_order_pln: 500,
+    min_order_pln: '',
     payment_terms_days: 14,
     notes: ''
   };
@@ -2465,7 +3830,7 @@ export async function openSupplierOrRepModal() {
     brand_scope: '',
     phone: '',
     email: '',
-    visit_day: 'Wtorek',
+    visit_day: 'Wt (co tydzień)',
     notes: ''
   };
 
@@ -2481,6 +3846,11 @@ export async function openSupplierOrRepModal() {
     saveBtn.textContent = mode === 'supplier' ? 'Dodaj dostawcę' : 'Dodaj przedstawiciela';
 
     if (mode === 'supplier') {
+      const daysPicker = weekdayPicker({
+        selectedDays: sup.delivery_days,
+        multiple: true,
+        onChange: (val) => { sup.delivery_days = val; }
+      });
       formSlot.replaceChildren(
         h(
           'div',
@@ -2490,34 +3860,37 @@ export async function openSupplierOrRepModal() {
           field('NIP', h('input', { type: 'text', class: 'input', value: sup.nip, oninput: (e) => { sup.nip = e.target.value; } })),
           field('Telefon', h('input', { type: 'text', class: 'input', value: sup.phone, oninput: (e) => { sup.phone = e.target.value; } })),
           field('E-mail', h('input', { type: 'email', class: 'input', value: sup.email, oninput: (e) => { sup.email = e.target.value; } })),
-          field('Dni dostaw', h('input', { type: 'text', class: 'input', value: sup.delivery_days, oninput: (e) => { sup.delivery_days = e.target.value; } })),
           field('Godzina graniczna', h('input', { type: 'text', class: 'input', value: sup.cutoff_hour, oninput: (e) => { sup.cutoff_hour = e.target.value; } })),
-          field('Czas dostawy (dni)', h('input', { type: 'number', class: 'input', value: String(sup.lead_time_days), oninput: (e) => { sup.lead_time_days = e.target.value; } })),
-          field('Minimum logistyczne (zł)', h('input', { type: 'number', class: 'input', value: String(sup.min_order_pln), oninput: (e) => { sup.min_order_pln = e.target.value; } })),
-          field('Termin płatności (dni)', h('input', { type: 'number', class: 'input', value: String(sup.payment_terms_days), oninput: (e) => { sup.payment_terms_days = e.target.value; } })),
+          field('Dni dostaw', daysPicker.el, true),
+          field('Czas dostawy (dni)', h('input', { type: 'number', class: 'input', min: '0', value: String(sup.lead_time_days), oninput: (e) => { sup.lead_time_days = e.target.value; } })),
+          field('Termin płatności (dni)', h('input', { type: 'number', class: 'input', min: '0', value: String(sup.payment_terms_days), oninput: (e) => { sup.payment_terms_days = e.target.value; } })),
+          buildOptionalMinOrderField(sup),
           field('Uwagi', h('input', { type: 'text', class: 'input', value: sup.notes, oninput: (e) => { sup.notes = e.target.value; } }), true)
         )
       );
     } else {
+      const repSupPicker = searchableSelect({
+        options: suppliers.map((s) => ({
+          value: String(s.id),
+          label: s.name,
+          sub: s.nip ? `NIP ${s.nip}` : ''
+        })),
+        value: rep.supplier_id ? String(rep.supplier_id) : '',
+        placeholder: 'Wybierz dostawcę...',
+        searchPlaceholder: 'Szukaj dostawcy...',
+        onChange: (val) => { rep.supplier_id = val; }
+      });
       formSlot.replaceChildren(
         h(
           'div',
           { class: 'form-grid' },
-          field(
-            'Dostawca',
-            h(
-              'select',
-              { class: 'select', onchange: (e) => { rep.supplier_id = e.target.value; } },
-              suppliers.map((s) => h('option', { value: String(s.id), selected: String(s.id) === String(rep.supplier_id) }, s.name))
-            ),
-            true
-          ),
+          field('Dostawca', repSupPicker.el, true),
           field('Imię i nazwisko', h('input', { type: 'text', class: 'input', value: rep.full_name, oninput: (e) => { rep.full_name = e.target.value; } })),
           field('Marki / asortyment', h('input', { type: 'text', class: 'input', placeholder: 'np. Mlekpol, Łaciate', value: rep.brand_scope, oninput: (e) => { rep.brand_scope = e.target.value; } })),
           field('Telefon', h('input', { type: 'text', class: 'input', value: rep.phone, oninput: (e) => { rep.phone = e.target.value; } })),
           field('E-mail', h('input', { type: 'email', class: 'input', value: rep.email, oninput: (e) => { rep.email = e.target.value; } })),
-          field('Dzień wizyt', h('input', { type: 'text', class: 'input', value: rep.visit_day, oninput: (e) => { rep.visit_day = e.target.value; } })),
-          field('Uwagi', h('input', { type: 'text', class: 'input', value: rep.notes, oninput: (e) => { rep.notes = e.target.value; } }))
+          field('Dzień wizyt', buildVisitScheduleControl(rep.visit_day, (val) => { rep.visit_day = val; }), true),
+          field('Uwagi', h('input', { type: 'text', class: 'input', value: rep.notes, oninput: (e) => { rep.notes = e.target.value; } }), true)
         )
       );
     }
@@ -2539,7 +3912,7 @@ export async function openSupplierOrRepModal() {
           lead_time_days: Math.max(0, Math.round(toNum(sup.lead_time_days))),
           delivery_days: sup.delivery_days.trim(),
           cutoff_hour: sup.cutoff_hour.trim(),
-          min_order_pln: round2(toNum(sup.min_order_pln)),
+          min_order_pln: sup.min_order_pln === '' ? 0 : round2(toNum(sup.min_order_pln)),
           payment_terms_days: Math.max(0, Math.round(toNum(sup.payment_terms_days))),
           notes: sup.notes.trim()
         });
@@ -2806,20 +4179,50 @@ export async function openInvoiceModal({ suppliers = null, defaultType = 'purcha
       linesWrap.replaceChildren(h('div', { class: 'empty-state', style: { padding: '16px' } }, 'Dodaj pozycje z kartoteki lub pozycję ręczną'));
     } else {
       linesWrap.replaceChildren(
+        lineHeadRow(
+          [
+            { label: 'Produkt' },
+            { label: 'Ilość', right: true },
+            { label: 'Cena netto (zł)', right: true },
+            { label: 'VAT' },
+            { label: 'Brutto', right: true },
+            { label: '' }
+          ],
+          'line-head-inv'
+        ),
         ...state.items.map((item, idx) => {
+          const step = qtyStepForUnit(item.unit);
           const lineGross = h('div', { class: 'line-total' }, fmt.money(round2(toNum(item.qty) * toNum(item.unit_price_net) * (1 + Number(item.vat_rate || 0)))));
           const updateLine = () => {
             lineGross.textContent = fmt.money(round2(toNum(item.qty) * toNum(item.unit_price_net) * (1 + Number(item.vat_rate || 0))));
             renderTotals();
           };
+          const qtyInput = h('input', {
+            type: 'number',
+            class: 'line-input',
+            min: step === '0.5' ? '0.1' : '1',
+            step,
+            value: String(item.qty),
+            'aria-label': `Ilość ${item.raw_name || 'pozycji'}`,
+            oninput: (e) => { item.qty = Math.max(0, toNum(e.target.value)); updateLine(); }
+          });
+          const priceInput = h('input', {
+            type: 'number',
+            class: 'line-input',
+            min: '0',
+            step: '0.01',
+            value: String(round2(item.unit_price_net)),
+            'aria-label': `Cena netto ${item.raw_name || 'pozycji'}`,
+            oninput: (e) => { item.unit_price_net = Math.max(0, toNum(e.target.value)); updateLine(); }
+          });
           return h(
             'div',
             { class: 'line-row line-row-inv' },
             item.product_id
               ? h('div', { style: { minWidth: '0' } }, h('div', { class: 'line-row-name' }, item.raw_name), h('div', { class: 'line-row-sub' }, item.ean || item.unit))
               : h('input', { type: 'text', class: 'line-input', placeholder: 'Nazwa pozycji', value: item.raw_name, oninput: (e) => { item.raw_name = e.target.value; } }),
-            h('input', { type: 'number', class: 'line-input', min: '0.01', step: '1', value: String(item.qty), oninput: (e) => { item.qty = Math.max(0, toNum(e.target.value)); updateLine(); } }),
-            h('input', { type: 'number', class: 'line-input', min: '0', step: '0.01', value: String(round2(item.unit_price_net)), oninput: (e) => { item.unit_price_net = Math.max(0, toNum(e.target.value)); updateLine(); } }),
+            suffixedInput(qtyInput, item.unit || 'szt'),
+            suffixedInput(priceInput, 'zł'),
             h(
               'select',
               { class: 'line-input', onchange: (e) => { item.vat_rate = Number(e.target.value); updateLine(); } },
@@ -2936,24 +4339,29 @@ export async function openInvoiceModal({ suppliers = null, defaultType = 'purcha
         ),
         field(
           'Dostawca z listy (opcjonalnie)',
-          h(
-            'select',
-            {
-              class: 'select',
-              onchange: (e) => {
-                state.supplier_id = e.target.value;
-                const sup = suppliers.find((s) => String(s.id) === String(state.supplier_id));
-                if (sup) {
-                  state.counterparty = sup.name;
-                  state.counterparty_nip = sup.nip || '';
-                  counterpartyInput.value = sup.name;
-                  nipInput.value = sup.nip || '';
-                }
+          searchableSelect({
+            options: [
+              { value: '', label: 'Wpisz ręcznie' },
+              ...suppliers.map((s) => ({
+                value: String(s.id),
+                label: s.name,
+                sub: s.nip ? `NIP ${s.nip}` : ''
+              }))
+            ],
+            value: state.supplier_id ? String(state.supplier_id) : '',
+            placeholder: 'Wpisz ręcznie lub wybierz...',
+            searchPlaceholder: 'Szukaj dostawcy po nazwie lub NIP...',
+            onChange: (val) => {
+              state.supplier_id = val;
+              const sup = suppliers.find((s) => String(s.id) === String(state.supplier_id));
+              if (sup) {
+                state.counterparty = sup.name;
+                state.counterparty_nip = sup.nip || '';
+                counterpartyInput.value = sup.name;
+                nipInput.value = sup.nip || '';
               }
-            },
-            h('option', { value: '' }, 'Wpisz ręcznie'),
-            suppliers.map((s) => h('option', { value: String(s.id), selected: String(s.id) === String(state.supplier_id) }, s.name))
-          )
+            }
+          }).el
         ),
         field('Kontrahent', counterpartyInput),
         field('NIP kontrahenta', nipInput),

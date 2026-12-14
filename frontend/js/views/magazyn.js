@@ -1,9 +1,9 @@
 import { h, mount, fmt, debounce, toNum } from '../dom.js';
 import { icon, categoryIcon } from '../icons.js';
 import { api, qs } from '../api.js';
-import { consumeIntent, emit } from '../store.js';
-import { badge, shopTag, emptyState, loadingState, errorState, stockBar, daysBadge, paginationBar, toast, toastError } from '../ui.js';
-import { openProductModal, openProductSuppliersModal, openOrderModal, openAutoCategorizeModal, openBulkCategoryModal } from '../modals.js';
+import { store, consumeIntent, emit } from '../store.js';
+import { statusBadge, statusMeta, shopTag, emptyState, loadingState, errorState, stockBar, daysBadge, paginationBar, searchableSelect, toast, toastError } from '../ui.js';
+import { openProductModal, openProductSuppliersModal, openOrderModal, openMultiSupplierOrderModal, openAutoCategorizeModal, openBulkCategoryModal, openNewCategoryModal } from '../modals.js';
 
 const state = {
   q: '',
@@ -43,11 +43,12 @@ export default {
       state.page = 1;
     }
 
-    let suppliers = [];
-    try {
-      const sRes = await api.get('/suppliers');
-      suppliers = sRes?.items || [];
-    } catch {}
+    const [supRes, catRes] = await Promise.all([
+      api.get('/suppliers').catch(() => ({ items: [] })),
+      api.get('/categories').catch(() => ({ items: [] }))
+    ]);
+    const suppliers = supRes?.items || [];
+    let dynamicCategories = catRes?.items || [];
 
     let lastData = null;
     let fetchToken = 0;
@@ -74,6 +75,7 @@ export default {
           searchInput.value = '';
           clearBtn.hidden = true;
           state.page = 1;
+          paintResetBtn();
           loadList();
         }
       },
@@ -88,20 +90,151 @@ export default {
     searchInput.addEventListener('input', (e) => {
       state.q = e.target.value;
       clearBtn.hidden = !state.q;
+      paintResetBtn();
       debouncedSearch();
     });
 
-    const catSelect = h('select', { class: 'select-pill', 'aria-label': 'Kategoria', onchange: (e) => { state.category = e.target.value; state.page = 1; loadList(); } });
-    const brandSelect = h('select', { class: 'select-pill', 'aria-label': 'Marka', onchange: (e) => { state.brand = e.target.value; state.page = 1; loadList(); } });
-    const supSelect = h(
-      'select',
-      { class: 'select-pill', 'aria-label': 'Dostawca', onchange: (e) => { state.supplier_id = e.target.value; state.page = 1; loadList(); } },
-      h('option', { value: '' }, 'Wszyscy dostawcy'),
-      suppliers.map((s) => h('option', { value: String(s.id), selected: String(s.id) === String(state.supplier_id) }, s.name))
-    );
+    function mergedCategories() {
+      const byName = new Map();
+      for (const c of dynamicCategories) {
+        if (!c?.name) continue;
+        byName.set(c.name, {
+          name: c.name,
+          icon_key: c.icon_key || null,
+          count: Number(c.product_count ?? c.count ?? 0)
+        });
+      }
+      const metaList = Array.isArray(lastData?.category_meta) ? lastData.category_meta : [];
+      for (const m of metaList) {
+        if (!m?.name) continue;
+        const existing = byName.get(m.name);
+        byName.set(m.name, {
+          name: m.name,
+          icon_key: m.icon_key || existing?.icon_key || null,
+          count: Number(m.count ?? existing?.count ?? 0)
+        });
+      }
+      const rawCats = Array.isArray(lastData?.categories) ? lastData.categories : [];
+      const rawCounts = lastData?.category_counts;
+      const countsMap = Array.isArray(rawCounts)
+        ? Object.fromEntries(rawCounts.filter((x) => x?.category).map((x) => [x.category, Number(x.count ?? 0)]))
+        : (rawCounts || {});
+      for (const name of rawCats) {
+        if (!name || byName.has(name)) continue;
+        byName.set(name, {
+          name,
+          icon_key: null,
+          count: Number(countsMap[name] ?? 0)
+        });
+      }
+      return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, 'pl'));
+    }
+
+    function iconKeyForCategory(name) {
+      if (!name) return null;
+      const found = mergedCategories().find((c) => c.name === name);
+      return found?.icon_key || null;
+    }
+
+    function buildCategoryFilterOptions() {
+      const cats = mergedCategories();
+      const totalProducts = cats.reduce((sum, c) => sum + (Number(c.count) || 0), 0);
+      return [
+        { value: '', label: 'Wszystkie kategorie', iconName: 'layers', count: totalProducts > 0 ? totalProducts : null },
+        ...cats.map((c) => ({
+          value: c.name,
+          label: c.name,
+          categoryName: c.name,
+          iconKey: c.icon_key,
+          count: c.count
+        }))
+      ];
+    }
+
+    const catPicker = searchableSelect({
+      variant: 'pill',
+      showIcons: true,
+      options: buildCategoryFilterOptions(),
+      value: state.category,
+      placeholder: 'Wszystkie kategorie',
+      searchPlaceholder: 'Szukaj kategorii...',
+      ariaLabel: 'Kategoria',
+      addNewLabel: 'Nowa kategoria',
+      onChange: (val) => {
+        state.category = val;
+        state.page = 1;
+        paintResetBtn();
+        loadList();
+      },
+      onAddNew: () => {
+        openNewCategoryModal({
+          onCreated: async (item) => {
+            try {
+              const fresh = await api.get('/categories');
+              dynamicCategories = fresh?.items || dynamicCategories;
+            } catch {}
+            if (item?.name) {
+              state.category = item.name;
+              state.page = 1;
+            }
+            catPicker.setOptions(buildCategoryFilterOptions());
+            catPicker.setValue(state.category);
+            paintResetBtn();
+            loadList();
+          }
+        });
+      }
+    });
+
+    const brandPicker = searchableSelect({
+      variant: 'pill',
+      options: [{ value: '', label: 'Wszystkie marki' }],
+      value: state.brand,
+      placeholder: 'Wszystkie marki',
+      searchPlaceholder: 'Szukaj marki...',
+      ariaLabel: 'Marka',
+      onChange: (val) => {
+        state.brand = val;
+        state.page = 1;
+        paintResetBtn();
+        loadList();
+      }
+    });
+
+    const supPicker = searchableSelect({
+      variant: 'pill',
+      options: [
+        { value: '', label: 'Wszyscy dostawcy' },
+        ...suppliers.map((s) => ({
+          value: String(s.id),
+          label: s.name,
+          sub: s.nip ? `NIP ${s.nip}` : '',
+          count: s.product_count != null ? Number(s.product_count) : null
+        }))
+      ],
+      value: state.supplier_id ? String(state.supplier_id) : '',
+      placeholder: 'Wszyscy dostawcy',
+      searchPlaceholder: 'Szukaj dostawcy...',
+      ariaLabel: 'Dostawca',
+      onChange: (val) => {
+        state.supplier_id = val;
+        state.page = 1;
+        paintResetBtn();
+        loadList();
+      }
+    });
+
     const sortSelect = h(
       'select',
-      { class: 'select-pill', 'aria-label': 'Sortowanie', onchange: (e) => { state.sort = e.target.value; state.page = 1; loadList(); } },
+      {
+        class: 'select-pill',
+        'aria-label': 'Sortowanie',
+        onchange: (e) => {
+          state.sort = e.target.value;
+          state.page = 1;
+          loadList();
+        }
+      },
       [
         { v: 'urgency', l: 'Pilność' },
         { v: 'name', l: 'Nazwa A-Z' },
@@ -111,14 +244,49 @@ export default {
       ].map((o) => h('option', { value: o.v, selected: state.sort === o.v }, o.l))
     );
 
+    const resetFiltersBtn = h(
+      'button',
+      {
+        type: 'button',
+        class: 'btn btn-ghost btn-sm',
+        hidden: true,
+        onclick: () => {
+          state.q = '';
+          state.category = '';
+          state.brand = '';
+          state.supplier_id = '';
+          state.stock_filter = 'all';
+          state.page = 1;
+          searchInput.value = '';
+          clearBtn.hidden = true;
+          catPicker.setValue('');
+          brandPicker.setValue('');
+          supPicker.setValue('');
+          paintResetBtn();
+          paintStatusChips(Number(lastData?.uncategorized_count) || 0);
+          loadList();
+        }
+      },
+      icon('x', 13),
+      'Wyczyść filtry'
+    );
+
+    function paintResetBtn() {
+      const hasAny = Boolean(state.q.trim() || state.category || state.brand || state.supplier_id || state.stock_filter !== 'all');
+      resetFiltersBtn.hidden = !hasAny;
+    }
+
     const statusChips = h('div', { class: 'chip-group' });
 
     function paintStatusChips(uncatCount = 0) {
+      const lowMeta = statusMeta('low');
+      const outMeta = statusMeta('out');
+      const uncatMeta = statusMeta('uncategorized');
       const defs = [
-        { v: 'all', l: 'Wszystkie' },
-        { v: 'low', l: 'Niski stan' },
-        { v: 'out', l: 'Brak' },
-        { v: 'uncategorized', l: uncatCount > 0 ? `Bez kategorii (${uncatCount})` : 'Bez kategorii' }
+        { v: 'all', l: 'Wszystkie', ic: null, tone: null },
+        { v: 'low', l: 'Niski stan', ic: lowMeta.icon, tone: lowMeta.tone },
+        { v: 'out', l: 'Brak', ic: outMeta.icon, tone: outMeta.tone },
+        { v: 'uncategorized', l: uncatCount > 0 ? `Bez kategorii (${uncatCount})` : 'Bez kategorii', ic: uncatMeta.icon, tone: uncatMeta.tone }
       ];
       mount(
         statusChips,
@@ -127,15 +295,17 @@ export default {
             'button',
             {
               type: 'button',
-              class: 'chip',
+              class: ['chip', d.tone && `chip-tone-${d.tone}`],
               'aria-pressed': String(state.stock_filter === d.v),
               onclick: () => {
                 state.stock_filter = d.v;
                 state.page = 1;
+                paintResetBtn();
                 paintStatusChips(uncatCount);
                 loadList();
               }
             },
+            d.ic && icon(d.ic, 13),
             d.l
           )
         ),
@@ -153,6 +323,49 @@ export default {
       );
     }
 
+    function openSelectedOrderFlow(selectedItems) {
+      const groupMap = new Map();
+      for (const p of selectedItems) {
+        const key = p.supplier_id ? String(p.supplier_id) : '__none__';
+        if (!groupMap.has(key)) {
+          groupMap.set(key, {
+            supplier_id: p.supplier_id || null,
+            supplier_name: p.supplier_name || 'Bez przypisanego dostawcy',
+            shop_id: p.shop_id || store.activeShopId,
+            items: []
+          });
+        }
+        groupMap.get(key).items.push({
+          product_id: p.id,
+          name: p.name,
+          sku: p.sku,
+          brand: p.brand,
+          variant_size: p.variant_size,
+          pack_size: p.pack_size || 1,
+          unit: p.unit || 'szt',
+          qty: Number(p.suggested_order_qty) > 0 ? Number(p.suggested_order_qty) : Number(p.pack_size) || 1,
+          unit_price: Number(p.purchase_price) || 0
+        });
+      }
+      const groups = [...groupMap.values()];
+      if (groups.length === 1) {
+        const g = groups[0];
+        openOrderModal({
+          supplierId: g.supplier_id,
+          shopId: g.shop_id,
+          prefillItems: g.items
+        });
+      } else {
+        openMultiSupplierOrderModal(groups, {
+          onAllDone: () => {
+            state.selected.clear();
+            paintTable();
+            paintBulkBar();
+          }
+        });
+      }
+    }
+
     function paintBulkBar() {
       const count = state.selected.size;
       if (!count) {
@@ -160,7 +373,9 @@ export default {
         return;
       }
       const selectedItems = [...state.selected.values()];
-      const firstSupplierId = selectedItems.find((p) => p.supplier_id)?.supplier_id || null;
+      const uniqueSupCount = new Set(selectedItems.map((p) => (p.supplier_id ? String(p.supplier_id) : '__none__'))).size;
+      const orderBtnLabel = uniqueSupCount > 1 ? `Zamów zaznaczone (${uniqueSupCount} dost.)` : 'Zamów zaznaczone';
+
       bulkSlot.replaceChildren(
         h(
           'div',
@@ -171,24 +386,10 @@ export default {
             {
               type: 'button',
               class: 'btn btn-primary',
-              onclick: () =>
-                openOrderModal({
-                  supplierId: firstSupplierId,
-                  prefillItems: selectedItems.map((p) => ({
-                    product_id: p.id,
-                    name: p.name,
-                    sku: p.sku,
-                    brand: p.brand,
-                    variant_size: p.variant_size,
-                    pack_size: p.pack_size || 1,
-                    unit: p.unit || 'szt',
-                    qty: Number(p.suggested_order_qty) > 0 ? Number(p.suggested_order_qty) : Number(p.pack_size) || 1,
-                    unit_price: Number(p.purchase_price) || 0
-                  }))
-                })
+              onclick: () => openSelectedOrderFlow(selectedItems)
             },
             icon('clipboard', 14),
-            'Utwórz zamówienie'
+            orderBtnLabel
           ),
           h(
             'button',
@@ -198,7 +399,7 @@ export default {
               onclick: () =>
                 openBulkCategoryModal(
                   selectedItems.map((p) => p.id),
-                  lastData?.categories || [],
+                  mergedCategories().map((c) => c.name),
                   () => state.selected.clear()
                 )
             },
@@ -349,6 +550,7 @@ export default {
               const subParts = [p.brand, p.variant_size, Number(p.pack_size) > 1 ? `opak. ${p.pack_size}` : null, p.sku].filter(Boolean);
               const extraSupCount = Array.isArray(p.suppliers) && p.suppliers.length > 1 ? p.suppliers.length - 1 : 0;
               const isUncat = !p.category || p.category === 'Inne' || p.category === 'Bez kategorii';
+              const catIcKey = iconKeyForCategory(p.category);
 
               const row = h(
                 'tr',
@@ -374,14 +576,23 @@ export default {
                   null,
                   h(
                     'div',
-                    { class: 'prod-cell' },
+                    { class: 'prod-row-wrap' },
+                    h(
+                      'span',
+                      { class: ['prod-cat-tile', isUncat && 'is-uncat'], 'aria-hidden': 'true' },
+                      categoryIcon(p.category, catIcKey, 15)
+                    ),
                     h(
                       'div',
-                      { class: 'prod-name-row' },
-                      h('span', { class: 'prod-name' }, p.name),
-                      shopTag(p.shop_name)
-                    ),
-                    subParts.length > 0 && h('span', { class: 'prod-sub' }, subParts.join(' · '))
+                      { class: 'prod-cell' },
+                      h(
+                        'div',
+                        { class: 'prod-name-row' },
+                        h('span', { class: 'prod-name' }, p.name),
+                        shopTag(p.shop_name)
+                      ),
+                      subParts.length > 0 && h('span', { class: 'prod-sub' }, subParts.join(' · '))
+                    )
                   )
                 ),
                 h(
@@ -390,12 +601,14 @@ export default {
                   h(
                     'div',
                     { class: 'cat-cell' },
-                    h(
-                      'span',
-                      { class: ['badge', isUncat ? 'tone-warn' : 'tone-neutral'] },
-                      categoryIcon(p.category, 13),
-                      p.category || 'Bez kategorii'
-                    ),
+                    isUncat
+                      ? statusBadge('uncategorized', p.category || 'Bez kategorii')
+                      : h(
+                          'span',
+                          { class: 'badge tone-neutral' },
+                          categoryIcon(p.category, catIcKey, 12),
+                          p.category
+                        ),
                     p.subcategory && h('span', { class: 'cat-sub' }, p.subcategory)
                   )
                 ),
@@ -425,7 +638,7 @@ export default {
                   )
                 ),
                 h('td', null, makeStockCell(p)),
-                h('td', null, daysBadge(p.days_left, p.stock_qty)),
+                h('td', null, daysBadge(p.days_left, p.stock_qty, p.min_stock, p.avg_daily_sales, p.unit)),
                 h(
                   'td',
                   { class: 'col-right' },
@@ -446,7 +659,7 @@ export default {
                       class: 'btn btn-ghost btn-icon',
                       title: 'Edytuj produkt',
                       'aria-label': `Edytuj ${p.name}`,
-                      onclick: () => openProductModal(p, { categories: lastData?.categories || [], suppliers })
+                      onclick: () => openProductModal(p, { categories: mergedCategories().map((c) => c.name), suppliers })
                     },
                     icon('pencil', 15)
                   )
@@ -492,25 +705,24 @@ export default {
         if (token !== fetchToken) return;
         lastData = data;
 
-        const cats = data?.categories || [];
-        catSelect.replaceChildren(
-          h('option', { value: '' }, 'Wszystkie kategorie'),
-          ...cats.map((c) => h('option', { value: c, selected: c === state.category }, c))
-        );
+        catPicker.setOptions(buildCategoryFilterOptions());
+        catPicker.setValue(state.category);
 
         const brands = data?.brands || [];
-        brandSelect.replaceChildren(
-          h('option', { value: '' }, 'Wszystkie marki'),
-          ...brands.map((b) => h('option', { value: b, selected: b === state.brand }, b))
-        );
+        brandPicker.setOptions([
+          { value: '', label: 'Wszystkie marki' },
+          ...brands.map((b) => ({ value: b, label: b }))
+        ]);
+        brandPicker.setValue(state.brand);
 
         const uncat = Number(data?.uncategorized_count) || 0;
         mount(
           pulseEl,
           h('span', { class: 'pulse-item' }, h('strong', null, fmt.num(data?.total ?? 0)), 'pozycji w widoku'),
-          uncat > 0 && h('span', { class: 'pulse-item tone-warn' }, h('strong', null, fmt.num(uncat)), 'bez kategorii')
+          uncat > 0 && statusBadge('uncategorized', `${fmt.num(uncat)} bez kategorii`)
         );
 
+        paintResetBtn();
         paintStatusChips(uncat);
         paintTable();
         paintBulkBar();
@@ -528,19 +740,25 @@ export default {
 
     const filterBar = h(
       'div',
-      { class: 'filter-bar' },
+      { class: 'mag-toolbar surface' },
       h(
         'div',
-        { class: 'filter-row' },
+        { class: 'mag-toolbar-row' },
         h('div', { class: 'search-wrap' }, icon('search', 16), searchInput, clearBtn),
-        catSelect,
-        brandSelect,
-        supSelect,
-        sortSelect
+        statusChips
       ),
-      statusChips
+      h(
+        'div',
+        { class: 'mag-toolbar-row mag-toolbar-filters' },
+        catPicker.el,
+        brandPicker.el,
+        supPicker.el,
+        sortSelect,
+        resetFiltersBtn
+      )
     );
 
+    paintResetBtn();
     root.replaceChildren(head, filterBar, tableSurface, bulkSlot);
     paintStatusChips(0);
     await loadList();

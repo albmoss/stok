@@ -2,8 +2,8 @@ import { h, mount, fmt, debounce } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, qs } from '../api.js';
 import { consumeIntent, emit } from '../store.js';
-import { INVOICE_STATUS, INVOICE_TYPE, PAYMENT, statusBadge } from '../labels.js';
-import { badge, shopTag, emptyState, loadingState, errorState, paginationBar, toast, toastError } from '../ui.js';
+import { INVOICE_STATUS, INVOICE_TYPE, PAYMENT, statusBadge as labelStatus } from '../labels.js';
+import { badge, statusBadge, statusMeta, shopTag, emptyState, loadingState, errorState, paginationBar, toast, toastError } from '../ui.js';
 import { openConfirmInvoiceReceiveModal } from '../modals.js';
 
 const state = {
@@ -85,12 +85,13 @@ export default {
     }
 
     function paintChips() {
+      const unpaidMeta = statusMeta('unpaid');
       const filters = [
-        { k: 'all', l: 'Wszystkie' },
-        { k: 'purchase', l: 'Zakupu (FZ)' },
-        { k: 'sale', l: 'Sprzedaży (FS)' },
-        { k: 'return', l: 'Zwroty (FK)' },
-        { k: 'unpaid', l: 'Nieopłacone' }
+        { k: 'all', l: 'Wszystkie', ic: null, tone: null },
+        { k: 'purchase', l: 'Zakupu (FZ)', ic: null, tone: null },
+        { k: 'sale', l: 'Sprzedaży (FS)', ic: null, tone: null },
+        { k: 'return', l: 'Zwroty (FK)', ic: null, tone: null },
+        { k: 'unpaid', l: 'Nieopłacone', ic: unpaidMeta.icon, tone: unpaidMeta.tone }
       ];
       chipsWrap.replaceChildren(
         ...filters.map((f) =>
@@ -98,7 +99,7 @@ export default {
             'button',
             {
               type: 'button',
-              class: 'chip',
+              class: ['chip', f.tone && `chip-tone-${f.tone}`],
               'aria-pressed': String(state.filter === f.k),
               onclick: () => {
                 state.filter = f.k;
@@ -107,6 +108,7 @@ export default {
                 loadInvoices();
               }
             },
+            f.ic && icon(f.ic, 13),
             f.l
           )
         )
@@ -156,8 +158,15 @@ export default {
           'div',
           { class: 'invoice-rows surface surface-flush' },
           invoices.map((inv) => {
-            const st = statusBadge(INVOICE_STATUS, inv.status);
-            const dt = statusBadge(INVOICE_TYPE, inv.doc_type);
+            const st = labelStatus(INVOICE_STATUS, inv.status);
+            const dt = labelStatus(INVOICE_TYPE, inv.doc_type);
+            const invStatusEl = inv.status === 'unpaid'
+              ? statusBadge('unpaid', st.label)
+              : inv.status === 'overdue'
+                ? statusBadge('overdue', st.label)
+                : inv.status === 'paid'
+                  ? statusBadge('ok', st.label)
+                  : badge(st.label, st.tone);
             const pay = PAYMENT[inv.payment_method]?.label || inv.payment_method || '';
             const items = inv.items || [];
             const vatRows = inv.vat_breakdown || [];
@@ -275,7 +284,7 @@ export default {
                 ),
                 shopTag(inv.shop_name),
                 inv.due_date && h('span', { class: 'inv-due num' }, fmt.dateShort(inv.due_date)),
-                badge(st.label, st.tone),
+                invStatusEl,
                 h('span', { class: 'inv-gross num' }, fmt.money(inv.total_gross)),
                 h(
                   'div',

@@ -2,11 +2,13 @@ import { h, mount, fmt, debounce } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, qs } from '../api.js';
 import { consumeIntent } from '../store.js';
-import { PAYMENT, REGISTER_STATUS, statusBadge } from '../labels.js';
-import { badge, shopTag, emptyState, loadingState, errorState, barChart, paginationBar } from '../ui.js';
+import { PAYMENT, REGISTER_STATUS, statusBadge as labelStatus } from '../labels.js';
+import { badge, shopTag, emptyState, loadingState, errorState, barChart, salesDayDrawer, paginationBar } from '../ui.js';
 
 const state = {
   days: 30,
+  day: '',
+  selectedDay: '',
   register_id: '',
   payment_method: '',
   q: '',
@@ -22,6 +24,8 @@ export default {
 
   resetState() {
     state.days = 30;
+    state.day = '';
+    state.selectedDay = '';
     state.register_id = '';
     state.payment_method = '';
     state.q = '';
@@ -34,6 +38,13 @@ export default {
     if (intent) {
       if (intent.register_id !== undefined) state.register_id = intent.register_id;
       if (intent.days !== undefined) state.days = intent.days;
+      if (intent.day !== undefined) {
+        state.day = intent.day;
+        state.selectedDay = intent.day;
+      } else {
+        state.day = '';
+        state.selectedDay = '';
+      }
       state.page = 1;
     }
 
@@ -43,10 +54,12 @@ export default {
     const pulseEl = h('div', { class: 'pulse-line' });
     const regGridWrap = h('div');
     const chartWrap = h('div');
+    const dayDrawerWrap = h('div');
     const chartTitleEl = h('h2', { class: 'section-title' });
     const daysChips = h('div', { class: 'chip-group' });
     const payChips = h('div', { class: 'chip-group' });
     const receiptsSlot = h('div');
+    let lastSalesByDay = [];
     let fetchToken = 0;
 
     const searchInput = h('input', {
@@ -84,6 +97,57 @@ export default {
       debouncedSearch();
     });
 
+    function paintChart() {
+      chartWrap.replaceChildren(
+        barChart(lastSalesByDay, {
+          selectedDate: state.selectedDay || state.day,
+          onSelectDay: (dateStr) => {
+            state.selectedDay = state.selectedDay === dateStr ? '' : dateStr;
+            if (!state.selectedDay && state.day === dateStr) {
+              state.day = '';
+              state.page = 1;
+              loadSales();
+              return;
+            }
+            paintChart();
+            paintDayDrawer();
+          }
+        })
+      );
+    }
+
+    function paintDayDrawer() {
+      if (!state.selectedDay) {
+        dayDrawerWrap.replaceChildren();
+        return;
+      }
+      dayDrawerWrap.replaceChildren(
+        salesDayDrawer({
+          date: state.selectedDay,
+          registerId: state.register_id,
+          onClose: () => {
+            const hadFilter = state.day === state.selectedDay;
+            state.selectedDay = '';
+            if (hadFilter) {
+              state.day = '';
+              state.page = 1;
+              loadSales();
+            } else {
+              paintChart();
+              paintDayDrawer();
+            }
+          },
+          onShowReceipts: (dateStr) => {
+            state.day = dateStr;
+            state.selectedDay = dateStr;
+            state.page = 1;
+            loadSales();
+            receiptsSlot.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        })
+      );
+    }
+
     function paintDaysChips() {
       const ranges = [
         { d: 7, l: '7 dni' },
@@ -101,6 +165,8 @@ export default {
               'aria-pressed': String(state.days === o.d),
               onclick: () => {
                 state.days = o.d;
+                state.day = '';
+                state.selectedDay = '';
                 state.page = 1;
                 paintDaysChips();
                 loadSales();
@@ -149,7 +215,7 @@ export default {
           'div',
           { class: 'pos-grid-scalable' },
           registers.map((r) => {
-            const st = statusBadge(REGISTER_STATUS, r.status);
+            const st = labelStatus(REGISTER_STATUS, r.status);
             const active = String(state.register_id) === String(r.id);
             return h(
               'button',
@@ -190,6 +256,7 @@ export default {
         const res = await api.get(
           `/sales${qs({
             days: state.days,
+            day: state.day,
             register_id: state.register_id,
             payment_method: state.payment_method,
             q: state.q.trim(),
@@ -204,14 +271,31 @@ export default {
         const total = Number(res?.total ?? sales.length);
         const page = Number(res?.page) || state.page;
         const totalPages = Math.max(1, Number(res?.total_pages) || 1);
-        const salesByDay = res?.sales_by_day || [];
+        lastSalesByDay = res?.sales_by_day || [];
         const activeReg = registers.find((r) => String(r.id) === String(state.register_id));
 
         mount(
           pulseEl,
-          h('span', { class: 'pulse-item' }, h('strong', null, fmt.moneyWhole(summary.total_pln ?? 0)), `utarg (${state.days} dni)`),
+          h('span', { class: 'pulse-item' }, h('strong', null, fmt.moneyWhole(summary.total_pln ?? 0)), state.day ? `utarg (${fmt.date(state.day)})` : `utarg (${state.days} dni)`),
           h('span', { class: 'pulse-item' }, h('strong', null, fmt.num(summary.count ?? total)), 'paragonów'),
           h('span', { class: 'pulse-item' }, 'śr. koszyk:', h('strong', null, fmt.money(summary.avg_basket_pln ?? 0))),
+          state.day &&
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'pulse-pill tone-accent',
+                onclick: () => {
+                  state.day = '';
+                  state.selectedDay = '';
+                  state.page = 1;
+                  loadSales();
+                }
+              },
+              icon('calendar', 12),
+              `Dzień: ${fmt.date(state.day)}`,
+              icon('x', 12)
+            ),
           activeReg &&
             h(
               'button',
@@ -231,10 +315,11 @@ export default {
         );
 
         chartTitleEl.replaceChildren(icon('trend', 17), `Utarg z ostatnich ${state.days} dni`);
-        chartWrap.replaceChildren(barChart(salesByDay));
+        paintChart();
+        paintDayDrawer();
 
         if (!sales.length) {
-          receiptsSlot.replaceChildren(h('div', { class: 'surface' }, emptyState('Brak paragonów w wybranym okresie')));
+          receiptsSlot.replaceChildren(h('div', { class: 'surface' }, emptyState(state.day ? `Brak paragonów z dnia ${fmt.date(state.day)}` : 'Brak paragonów w wybranym okresie')));
           return;
         }
 
@@ -355,8 +440,14 @@ export default {
     const chartCard = h(
       'section',
       { class: 'surface' },
-      h('div', { class: 'section-head', style: { marginBottom: '12px' } }, chartTitleEl),
-      chartWrap
+      h(
+        'div',
+        { class: 'section-head', style: { marginBottom: '12px' } },
+        chartTitleEl,
+        h('span', { class: 'section-meta' }, 'Kliknij słupek dnia, aby zobaczyć szczegóły')
+      ),
+      chartWrap,
+      dayDrawerWrap
     );
 
     const registersCard = h(

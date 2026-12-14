@@ -4,11 +4,12 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from . import db
-from .textutil import fmt_date, fmt_pln, fmt_qty, fold
+from .textutil import fmt_date, fmt_number, fmt_pln, fmt_qty, fold
 
 DEFAULT_LEAD_TIME_DAYS = 3
 SAFETY_DAYS = 7
 WEIGHT_7D = 0.6
+REFILL_COVER_RULE = "zapas na dostawę + bufor bezpieczeństwa, zaokrąglony do opakowania zbiorczego"
 
 PERISHABLE_SAFETY_DAYS = (
     ("pieczyw", 2),
@@ -160,6 +161,22 @@ def refill_email(shop_name: str, supplier_name: str, items: list[dict], lead_tim
     return subject, body
 
 
+def refill_reason(stock_qty: float, min_stock: float, avg_daily: float, lead_time_days: int) -> str:
+    lead_txt = "1 dzień" if lead_time_days == 1 else f"{lead_time_days} dni"
+    if stock_qty <= 0:
+        if avg_daily > 0:
+            return f"brak na stanie, sprzedaż ~{fmt_number(avg_daily, 1, trim=True)}/dzień, dostawa {lead_txt}"
+        if min_stock > 0:
+            return f"brak na stanie, minimum {fmt_number(min_stock, 1, trim=True)}"
+        return "brak na stanie"
+    if avg_daily > 0:
+        return (
+            f"stan {fmt_number(stock_qty, 1, trim=True)}, "
+            f"sprzedaż ~{fmt_number(avg_daily, 1, trim=True)}/dzień, dostawa {lead_txt}"
+        )
+    return f"stan {fmt_number(stock_qty, 1, trim=True)}, poniżej minimum {fmt_number(min_stock, 1, trim=True)}"
+
+
 def supplier_refills(conn: sqlite3.Connection, shop_ids: int | list[int], metrics: dict[int, Metric] | None = None) -> list[dict]:
     sids = db.normalize_shop_ids(shop_ids)
     metrics = metrics if metrics is not None else shop_metrics(conn, sids)
@@ -228,6 +245,8 @@ def supplier_refills(conn: sqlite3.Connection, shop_ids: int | list[int], metric
                 "unit": p["unit"],
                 "unit_price": float(p["purchase_price"]),
                 "days_left": m.days_left,
+                "avg_daily": m.avg_daily,
+                "reason": refill_reason(float(p["stock_qty"]), float(p["min_stock"]), m.avg_daily, m.lead_time_days),
             }
         )
 
@@ -255,6 +274,7 @@ def supplier_refills(conn: sqlite3.Connection, shop_ids: int | list[int], metric
                 "total_pln": total_pln,
                 "min_order_pln": g["min_order_pln"],
                 "below_min_order": total_pln < g["min_order_pln"],
+                "cover_rule": REFILL_COVER_RULE,
                 "items": g["items"],
             }
         )
@@ -268,14 +288,20 @@ def create_refill_order(
     supplier_id: int,
     custom_items: list[dict] | None = None,
     status: str = "draft",
+    sales_rep_id: int | None = None,
+    expected_date: str | None = None,
+    notes: str | None = None,
 ) -> tuple[int, str, str]:
     supplier = db.supplier_row(conn, shop_id, supplier_id)
     shop = db.get_shop(conn, shop_id)
-    rep = conn.execute(
-        "SELECT id FROM sales_reps WHERE shop_id = ? AND supplier_id = ? ORDER BY id LIMIT 1",
-        (shop_id, supplier_id),
-    ).fetchone()
-    rep_id = rep["id"] if rep else None
+    if sales_rep_id is not None:
+        rep_id = sales_rep_id
+    else:
+        rep = conn.execute(
+            "SELECT id FROM sales_reps WHERE shop_id = ? AND supplier_id = ? ORDER BY id LIMIT 1",
+            (shop_id, supplier_id),
+        ).fetchone()
+        rep_id = rep["id"] if rep else None
 
     order_items: list[dict] = []
     email_items: list[dict] = []
@@ -294,7 +320,8 @@ def create_refill_order(
             order_items.append({"product_id": it["product_id"], "qty": it["qty"], "unit_price": it["unit_price"]})
             email_items.append(it)
 
-    expected = (db.today() + timedelta(days=int(supplier["lead_time_days"]))).isoformat()
+    expected = expected_date or (db.today() + timedelta(days=int(supplier["lead_time_days"]))).isoformat()
+    order_notes = notes if notes is not None else "Zamówienie wygenerowane z planu uzupełnień"
     order_id = db.create_order(
         conn,
         shop_id,
@@ -304,7 +331,7 @@ def create_refill_order(
         supplier_id=supplier_id,
         sales_rep_id=rep_id,
         expected_date=expected,
-        notes="Zamówienie wygenerowane z planu uzupełnień",
+        notes=order_notes,
         status=status,
         origin="refill",
     )

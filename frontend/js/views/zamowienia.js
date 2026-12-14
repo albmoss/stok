@@ -2,8 +2,8 @@ import { h, fmt } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, qs } from '../api.js';
 import { emit } from '../store.js';
-import { ORDER_STATUS, ORDER_ORIGIN, statusBadge } from '../labels.js';
-import { badge, shopTag, supplierAvatar, emptyState, confirmDialog, toast, toastError } from '../ui.js';
+import { ORDER_STATUS, ORDER_ORIGIN, statusBadge as labelStatus } from '../labels.js';
+import { badge, statusBadge, shopTag, supplierAvatar, emptyState, confirmDialog, toast, toastError } from '../ui.js';
 import { openConfirmOrderReceiveModal } from '../modals.js';
 
 const state = {
@@ -149,9 +149,14 @@ export default {
           'div',
           { class: 'cards-stack' },
           orders.map((o) => {
-            const st = statusBadge(ORDER_STATUS, o.status);
+            const st = labelStatus(ORDER_STATUS, o.status);
             const originKey = o.origin || (o.order_type === 'customer' ? 'customer' : 'manual');
-            const origin = statusBadge(ORDER_ORIGIN, originKey);
+            const origin = labelStatus(ORDER_ORIGIN, originKey);
+            const orderStatusEl = o.status === 'sent'
+              ? statusBadge('deliveries', st.label)
+              : o.status === 'received'
+                ? statusBadge('ok', st.label)
+                : badge(st.label, st.tone);
             const isOpen = state.expanded.has(o.id);
             const items = o.items || [];
             const chevron = h('span', { class: ['exp-chevron', isOpen && 'is-open'] }, icon('chevronRight', 15));
@@ -221,7 +226,7 @@ export default {
                     { class: 'exp-title-row' },
                     h('span', { class: 'exp-title' }, o.order_number),
                     badge(origin.label, origin.tone, origin.icon),
-                    badge(st.label, st.tone),
+                    orderStatusEl,
                     shopTag(o.shop_name)
                   ),
                   h(

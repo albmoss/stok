@@ -1,7 +1,7 @@
 import { h, mount, fmt, debounce } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, qs } from '../api.js';
-import { badge, shopTag, emptyState, loadingState, errorState, paginationBar } from '../ui.js';
+import { badge, statusBadge, statusMeta, shopTag, emptyState, loadingState, errorState, paginationBar } from '../ui.js';
 import { openConfirmOrderReceiveModal } from '../modals.js';
 
 const state = {
@@ -201,11 +201,17 @@ export default {
       h('div', { class: 'page-head-main' }, h('h1', { class: 'page-title' }, 'Dostawy i przyjęcia PZ'), pulseEl)
     );
 
+    const delivMeta = statusMeta('deliveries');
     const openSection = openOrders.length
       ? h(
           'section',
           { class: 'section' },
-          h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, icon('truck', 17), 'Zamówienia gotowe do przyjęcia')),
+          h(
+            'div',
+            { class: 'section-head' },
+            h('h2', { class: 'section-title' }, icon(delivMeta.icon, 17), 'Zamówienia gotowe do przyjęcia'),
+            statusBadge('deliveries', `${openOrders.length} w drodze`)
+          ),
           h(
             'div',
             { class: 'surface' },

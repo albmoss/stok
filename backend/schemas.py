@@ -11,10 +11,42 @@ PaymentMethod = Literal["card", "cash", "blik", "transfer"]
 ImportKind = Literal["catalog", "pos_sales", "jpk_mag"]
 
 
+ShopKind = Literal["grocery_small", "home_medium", "retail", "custom"]
+
+
 def _iso_date(value: str | None) -> str | None:
     if value is None or value == "":
         return None
     return date.fromisoformat(str(value)[:10]).isoformat()
+
+
+class ShopCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    kind: ShopKind = "retail"
+    description: str = Field(default="", max_length=1000)
+    switch_to: bool = True
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Nazwa sklepu nie może być pusta")
+        return value
+
+
+class CategoryCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    icon_key: str | None = Field(default=None, max_length=40)
+    shop_id: int | None = None
+
+    @field_validator("name")
+    @classmethod
+    def strip_cat_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Nazwa kategorii nie może być pusta")
+        return value
 
 
 class ShopSwitch(BaseModel):
@@ -191,8 +223,16 @@ class OrderStatusPatch(BaseModel):
 class RefillOrderCreate(BaseModel):
     shop_id: int | None = None
     supplier_id: int
+    sales_rep_id: int | None = None
+    expected_date: str | None = None
+    notes: str | None = Field(default=None, max_length=1000)
     items: list[OrderItemIn] | None = None
     status: Literal["draft", "sent"] = "draft"
+
+    @field_validator("expected_date")
+    @classmethod
+    def valid_refill_date(cls, value: str | None) -> str | None:
+        return _iso_date(value)
 
 
 class SaleItemIn(BaseModel):
@@ -279,6 +319,8 @@ class ImportCommit(BaseModel):
     mode: Literal["merge", "new_shop"] = "merge"
     register_id: int | None = None
     save_profile_name: str | None = Field(default=None, max_length=100)
+    row_overrides: dict[str, dict] = Field(default_factory=dict)
+    auto_generate_sku: bool = True
 
 
 class SampleKey(BaseModel):
@@ -300,6 +342,9 @@ class SettingsUpdate(BaseModel):
     custom_llm_api_key: str | None = Field(default=None, max_length=512)
     custom_llm_base_url: str | None = Field(default=None, max_length=512)
     custom_llm_model: str | None = Field(default=None, max_length=128)
+    quick_api_key: str | None = Field(default=None, max_length=512)
+    quick_model: str | None = Field(default=None, max_length=128)
+    quick_base_url: str | None = Field(default=None, max_length=512)
     clear_keys: list[LlmKeyProvider] = Field(default_factory=list)
 
 

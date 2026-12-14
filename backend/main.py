@@ -14,6 +14,7 @@ from .config import DEFAULT_ENV_PATH, FRONTEND_DIR, get_settings, resolve_env_pa
 from .schemas import (
     AutoCategorizeRequest,
     BulkCategoryRequest,
+    CategoryCreate,
     ImportCommit,
     ImportPreviewText,
     InvoiceCreate,
@@ -33,6 +34,7 @@ from .schemas import (
     SampleKey,
     ScanSampleRequest,
     SettingsUpdate,
+    ShopCreate,
     ShopScope,
     ShopSwitch,
     StockPatch,
@@ -106,6 +108,21 @@ def health():
 @api.get("/shops")
 def shops(conn=Conn):
     return queries.list_shops(conn)
+
+
+@api.post("/shops", status_code=201)
+def create_shop(body: ShopCreate, request: Request, conn=Conn):
+    shop_id = db.create_shop_with_register(
+        conn,
+        name=body.name,
+        kind=body.kind,
+        description=body.description,
+        switch_to=body.switch_to,
+    )
+    _wake_outbox(request)
+    state = queries.list_shops(conn)
+    state["shop"] = queries.shop_dict(conn, shop_id)
+    return state
 
 
 @api.post("/shops/scope")
@@ -228,6 +245,27 @@ def delete_product(product_id: int, conn=Conn):
     return {"deleted": True, "id": product_id}
 
 
+@api.get("/categories")
+def categories(conn=Conn):
+    return queries.list_categories(conn, selected(conn))
+
+
+@api.post("/categories", status_code=201)
+def create_category(body: CategoryCreate, request: Request, conn=Conn):
+    shop_id = resolve_write_shop(conn, body.shop_id)
+    cat_id = db.create_category(conn, shop_id, body.name, body.icon_key)
+    _wake_outbox(request)
+    return {"item": queries.get_category(conn, shop_id, cat_id)}
+
+
+@api.delete("/categories/{category_id}")
+def delete_category(category_id: int, request: Request, conn=Conn):
+    shop_id = db.resolve_record_shop(conn, "categories", category_id, selected(conn), f"Kategoria {category_id} nie istnieje")
+    db.delete_category(conn, shop_id, category_id)
+    _wake_outbox(request)
+    return {"deleted": True, "id": category_id}
+
+
 @api.get("/suppliers")
 def suppliers(conn=Conn):
     return queries.list_suppliers(conn, selected(conn))
@@ -285,7 +323,16 @@ def create_order(body: OrderCreate, request: Request, conn=Conn):
 def create_order_from_refill(body: RefillOrderCreate, request: Request, conn=Conn):
     shop_id = resolve_write_shop(conn, body.shop_id, "suppliers", body.supplier_id)
     custom = [i.model_dump() for i in body.items] if body.items else None
-    order_id, subject, email = forecast.create_refill_order(conn, shop_id, body.supplier_id, custom_items=custom, status=body.status)
+    order_id, subject, email = forecast.create_refill_order(
+        conn,
+        shop_id,
+        body.supplier_id,
+        custom_items=custom,
+        status=body.status,
+        sales_rep_id=body.sales_rep_id,
+        expected_date=body.expected_date,
+        notes=body.notes,
+    )
     _wake_outbox(request)
     return {"order": queries.get_order(conn, shop_id, order_id), "email_subject": subject, "email_body": email}
 
@@ -346,12 +393,31 @@ def create_pos_register(body: RegisterCreate, request: Request, conn=Conn):
     return {"item": queries.get_register(conn, shop_id, reg_id)}
 
 
+def _optional_int(value: str | None, field_name: str) -> int | None:
+    if value is None or not str(value).strip():
+        return None
+    try:
+        return int(str(value).strip())
+    except ValueError as exc:
+        raise db.InputError(f"Nieprawidłowa wartość parametru {field_name}") from exc
+
+
+@api.get("/sales/day")
+def sales_day(
+    date: str = Query(...),
+    register_id: str | None = None,
+    conn=Conn,
+):
+    return queries.sales_day_drilldown(conn, selected(conn), date, register_id=_optional_int(register_id, "register_id"))
+
+
 @api.get("/sales")
 def sales(
     days: int = Query(default=30, ge=1, le=366),
-    register_id: int | None = None,
+    register_id: str | None = None,
     payment_method: str = "",
     q: str = "",
+    day: str = "",
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=200),
     conn=Conn,
@@ -360,9 +426,10 @@ def sales(
         conn,
         selected(conn),
         days=days,
-        register_id=register_id,
+        register_id=_optional_int(register_id, "register_id"),
         payment_method=payment_method,
         q=q,
+        day=day,
         page=page,
         page_size=page_size,
     )
@@ -520,6 +587,8 @@ def import_commit(body: ImportCommit, request: Request, conn=Conn):
         save_profile_name=body.save_profile_name,
         encoding=body.encoding,
         shop_id=body.shop_id,
+        row_overrides=body.row_overrides,
+        auto_generate_sku=body.auto_generate_sku,
     )
     _wake_outbox(request)
     return res
@@ -537,16 +606,22 @@ def get_settings_api(request: Request, conn=Conn):
 
 @api.put("/settings")
 def put_settings_api(body: SettingsUpdate, request: Request, conn=Conn):
+    payload = body.model_dump(exclude_unset=True)
+    quick_raw = str(payload.get("quick_api_key") or "").strip()
+    detected = settings_store.detect_provider_from_key(quick_raw) if quick_raw else None
     updated = settings_store.apply_settings_update(
         request.app.state.env_path,
-        body.model_dump(exclude_unset=True),
+        payload,
     )
-    return settings_store.get_settings_payload(
+    result = settings_store.get_settings_payload(
         conn,
         request.app.state.db_path,
         request.app.state.env_path,
         settings=updated,
     )
+    if detected is not None:
+        result["detected_provider"] = detected
+    return result
 
 
 @api.post("/settings/test-llm")

@@ -25,18 +25,18 @@ Stok stores everything in a single local SQLite file (`data/stok.db`) in WAL mod
 
 ## Key features
 
-- **Single `+ Dodaj` launcher and `Import` entry**: all creation actions (orders, PZ receipts, POS sales, invoices, products, suppliers, POS registers, file import, optional photo scan) sit in one top-right menu.
-- **Catalog and stock (`Magazyn`)**: brands, manufacturers, variant sizes, pack sizes, multiple suppliers per product with price comparison, category icons, FTS5 search, server-side pagination, and bulk actions for batch orders and category assignment.
-- **Batch ordering (`Zamówienia`) and suppliers (`Dostawcy`)**: refill proposals grouped by supplier with sales rep contacts, delivery days, cutoff hours, and minimum order thresholds, plus order origin tags and a dedicated supplier/rep directory.
+- **Quick actions and shop switcher**: create new shops from the top-left switcher (empty, from a file import, or from a sample), jump straight into daily tasks from the `Pulpit` quick-access bar, and use one `+ Dodaj` launcher for every creation flow.
+- **Catalog and stock (`Magazyn`)**: brands, manufacturers, variant sizes, pack sizes, multiple suppliers per product, custom user categories with icons, searchable dropdowns built for thousands of entries, human-readable stock runway labels, FTS5 search, server-side pagination, and bulk multi-supplier ordering.
+- **Stepped ordering (`Zamówienia`) and suppliers (`Dostawcy`)**: refill proposals grouped by supplier with clear explanation of how quantities and minimum thresholds are calculated, weekday pill pickers for delivery and rep visit days, stepped multi-supplier order review (`Zamówienie 1 z N`), and editable email or SMS order messages with one-click copy and `mailto:`.
 - **Confirmable deliveries (`Dostawy`)**: every PZ receipt (from a supplier order or a purchase invoice) opens a confirmation dialog with editable delivered quantities before changing stock, with paginated PZ history.
-- **POS registers and sales (`Sprzedaż`)**: multi-register tracking with universal model/protocol support, 7/14/30/90 day sales windows, receipt search, and daily POS CSV/JSON import with Polish variable-weight EAN-13 (`21-29`) parsing.
+- **POS registers and sales (`Sprzedaż`)**: multi-register tracking, 7/14/30/90 day sales windows, interactive clickable sales chart with daily breakdown (revenue, receipts, average basket, payment methods, top products, and receipt drilldown), and daily POS CSV/JSON import with Polish variable-weight EAN-13 (`21-29`) parsing.
 - **Invoices and returns (`Faktury`)**: compact expandable rows for FZ, FS, and FK documents with search by number, counterparty, NIP, or KSeF, per-rate VAT breakdown (5%, 8%, 23%), and confirmable FZ-to-PZ stock receiving.
-- **Universal importer (`Import`)**: auto-detects PC-Market/Small Business CSV (`cp1250`, `;`), Subiekt/BaseLinker JSON, InsERT Subiekt `.epp` (EDI++), POS receipts, and `JPK_MAG` XML (`PZ`, `WZ`, `RW`), paired with a deterministic categorizer and optional code-verified LLM fallback. Five synthetic sample files live in `data/samples/`.
-- **Optional API settings and document photo scan (`Ustawienia`)**: runs completely without API keys by default. Optionally add keys for Google Gemini, Anthropic Claude, OpenAI, or any OpenAI-compatible endpoint (OpenRouter, xAI, Groq, DeepSeek, local Ollama) in `Ustawienia` (saved to local gitignored `.env`) to enable vision extraction from invoice/receipt/order photos and verified LLM categorization.
+- **Universal importer (`Import`)**: auto-detects PC-Market/Small Business CSV (`cp1250`, `;`), Subiekt/BaseLinker JSON, InsERT Subiekt `.epp` (EDI++), POS receipts, and `JPK_MAG` XML (`PZ`, `WZ`, `RW`). Incomplete or messy files surface an inline review list (`Pozycje wymagające decyzji`) where missing names, prices, categories, or SKUs can be fixed or skipped before commit. Five synthetic sample files live in `data/samples/`.
+- **Overlay API settings and document photo scan (`Ustawienia`)**: runs completely without API keys by default. The gear icon opens settings over the current view with a single key field that auto-detects Google Gemini, Anthropic Claude, OpenAI, OpenRouter, xAI, Groq, or custom endpoints (saved only to local gitignored `.env`).
 
 ## Tests
 
-Focused tests cover stock ledger invariants, multi-shop scope, multi-supplier links, confirmable partial PZ receiving, all five import formats, deterministic and code-verified LLM categorization, universal provider request builders, FTS5 search at 1,050-SKU scale, and outbox processing:
+Focused behavioral tests (25 passing) cover stock ledger invariants, multi-shop scope, shop creation, dynamic categories, sales day drilldown, multi-supplier links, confirmable partial PZ receiving, all five import formats plus messy/incomplete catalog edge cases, deterministic and code-verified LLM categorization, API key auto-detection, universal provider request builders, FTS5 search at 1,050-SKU scale, and outbox processing:
 
 ```bash
 uv run pytest

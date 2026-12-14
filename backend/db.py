@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from .textutil import fold
+from .textutil import fold, slug, tokens
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS shops (
@@ -267,6 +267,16 @@ CREATE TABLE IF NOT EXISTS stock_movements (
 CREATE INDEX IF NOT EXISTS ix_movements_product ON stock_movements(product_id);
 CREATE INDEX IF NOT EXISTS ix_movements_shop_date ON stock_movements(shop_id, created_at);
 
+CREATE TABLE IF NOT EXISTS categories (
+    id INTEGER PRIMARY KEY,
+    shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    icon_key TEXT NOT NULL DEFAULT 'tag',
+    created_at TEXT NOT NULL,
+    UNIQUE (shop_id, name)
+);
+CREATE INDEX IF NOT EXISTS ix_categories_shop ON categories(shop_id, name);
+
 CREATE TABLE IF NOT EXISTS category_rules (
     id INTEGER PRIMARY KEY,
     shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
@@ -320,10 +330,40 @@ SHOP_TABLES_IN_DELETE_ORDER = (
     "orders",
     "stock_movements",
     "category_rules",
+    "categories",
     "products",
     "sales_reps",
     "pos_registers",
     "suppliers",
+)
+
+CATEGORY_ICON_RULES: tuple[tuple[str, tuple[str, ...], tuple[str, ...], tuple[str, ...]], ...] = (
+    ("brick", ("chemia budowl",), ("budowl", "zapraw", "klej", "cement", "tynk", "silikon", "gladz"), ()),
+    ("zap", (), ("elektronarz", "wiertark", "szlifierk", "akumulator", "pilark"), ()),
+    ("wrench", (), ("narzedz", "warsztat", "klucz", "mlot", "srubokret"), ()),
+    ("bulb", (), ("oswietl", "zarowk", "plafon", "swiatl"), ("led", "lampa", "lampy")),
+    ("plug", (), ("elektryk", "kabel", "przewod", "gniazd", "osprzet", "rozdzieln"), ()),
+    ("paint", (), ("farb", "lakier", "malow", "impregnat", "pedzel"), ()),
+    ("pipe", (), ("hydraul", "rura", "rury", "zawor", "armatur", "sanit", "syfon"), ()),
+    ("key", (), ("okuci", "zamk", "zamek", "klodk", "wkret", "srub", "mocow"), ()),
+    ("flower", (), ("podloz", "nawoz", "ziemi", "torf", "nasion", "kwiat"), ()),
+    ("sprout", (), ("ogrod", "nawadn", "roslin", "trawnik"), ()),
+    ("box", (), ("przechow", "pojemn", "pudel", "skrzyn", "regal", "organiz"), ()),
+    ("calendar", (), ("sezon", "grill", "lato", "zima", "swiet", "rekreac"), ()),
+    ("milk", (), ("nabial", "mlek", "jogurt", "sery", "serek", "masl", "twarog", "kefir", "smietan"), ("ser",)),
+    ("wheat", (), ("pieczyw", "piek", "chleb", "bulk", "wypiek", "bagiet"), ()),
+    ("meat", (), ("wedlin", "mies", "drob", "kielbas", "szynk"), ("ryby", "ryba")),
+    ("apple", (), ("owoc", "warzyw", "swiez", "jablk", "banan", "pomidor"), ()),
+    ("droplet", (), ("nektar", "izotonik"), ("woda", "wody", "sok", "soki")),
+    ("cup", (), ("napoj", "gazow", "cola", "oran", "energet"), ()),
+    ("coffee", (), ("kawow", "herbat", "kakao", "yerb"), ("kawa", "kawy")),
+    ("cookie", (), ("slodycz", "przekask", "ciast", "czekolad", "chips", "baton", "wafel"), ()),
+    ("grain", (), ("sypk", "makaron", "kasz", "maka", "cukier", "przypraw", "zboz"), ("ryz",)),
+    ("jar", (), ("konserw", "przetwor", "dzem", "miod", "sloik", "ketchup"), ("sos", "sosy")),
+    ("snowflake", (), ("mrozon", "mroz", "chlod"), ("lod", "lody")),
+    ("sparkles", (), ("chemia", "czysto", "prani", "zmyw", "deterg", "sprzat"), ()),
+    ("heart", (), ("kosmet", "higien", "droger", "pielegn", "zdrow", "aptecz"), ()),
+    ("paw", (), ("zwierz", "zoolog", "karm", "zwirek"), ("pies", "psy", "kot", "koty")),
 )
 OPEN_ORDER_STATUSES = ("draft", "sent")
 EPSILON = 0.0005
@@ -398,6 +438,7 @@ def init_schema(conn: sqlite3.Connection) -> None:
         "WHERE p.supplier_id IS NOT NULL "
         "AND NOT EXISTS (SELECT 1 FROM product_suppliers ps WHERE ps.product_id = p.id)"
     )
+    sync_shop_categories(conn)
 
 
 @contextmanager
@@ -536,6 +577,144 @@ def create_shop(conn: sqlite3.Connection, code: str, name: str, kind: str, descr
         (code, name, kind, description, now_iso()),
     )
     return cur.lastrowid
+
+
+def create_shop_with_register(
+    conn: sqlite3.Connection,
+    name: str,
+    kind: str = "retail",
+    description: str = "",
+    switch_to: bool = True,
+) -> int:
+    clean_name = (name or "").strip()
+    if not clean_name:
+        raise InputError("Nazwa sklepu nie może być pusta")
+    clean_kind = (kind or "retail").strip()
+    clean_desc = (description or "").strip()
+    with transaction(conn):
+        code = unique_shop_code(conn, slug(clean_name) or "shop")
+        shop_id = create_shop(conn, code, clean_name, clean_kind, clean_desc)
+        conn.execute(
+            "INSERT INTO pos_registers (shop_id, code, name, model, protocol, last_sync_at, status) "
+            "VALUES (?, 'KASA-01', 'Kasa 1', 'Uniwersalna kasa POS', 'CSV', ?, 'online')",
+            (shop_id, now_iso()),
+        )
+        if switch_to:
+            set_active_shop(conn, shop_id)
+        enqueue_event(
+            conn,
+            shop_id,
+            "shop.created",
+            f"Utworzono sklep {clean_name}",
+            {"shop_id": shop_id, "code": code, "kind": clean_kind},
+        )
+        return shop_id
+
+
+def infer_category_icon(name: str) -> str:
+    folded = fold(name or "").strip()
+    if not folded or folded == "bez kategorii":
+        return "tag"
+    toks = set(tokens(folded))
+    for icon_key, phrases, prefixes, exact_tokens in CATEGORY_ICON_RULES:
+        if any(phrase in folded for phrase in phrases):
+            return icon_key
+        if exact_tokens and (toks & set(exact_tokens)):
+            return icon_key
+        if prefixes and any(t.startswith(prefixes) for t in toks):
+            return icon_key
+    return "tag"
+
+
+def ensure_category(
+    conn: sqlite3.Connection,
+    shop_id: int,
+    name: str,
+    icon_key: str | None = None,
+) -> int | None:
+    clean = (name or "").strip()
+    if not clean or fold(clean) == "bez kategorii":
+        return None
+    key = (icon_key or "").strip().lower() or infer_category_icon(clean)
+    conn.execute(
+        "INSERT OR IGNORE INTO categories (shop_id, name, icon_key, created_at) VALUES (?, ?, ?, ?)",
+        (shop_id, clean, key, now_iso()),
+    )
+    row = conn.execute(
+        "SELECT id FROM categories WHERE shop_id = ? AND name = ?",
+        (shop_id, clean),
+    ).fetchone()
+    return int(row["id"]) if row else None
+
+
+def sync_shop_categories(conn: sqlite3.Connection, shop_id: int | None = None) -> None:
+    if shop_id is None:
+        rows = conn.execute(
+            "SELECT DISTINCT shop_id, category FROM products "
+            "WHERE TRIM(COALESCE(category, '')) != '' AND category != 'Bez kategorii'"
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT DISTINCT shop_id, category FROM products "
+            "WHERE shop_id = ? AND TRIM(COALESCE(category, '')) != '' AND category != 'Bez kategorii'",
+            (shop_id,),
+        ).fetchall()
+    for r in rows:
+        ensure_category(conn, int(r["shop_id"]), r["category"])
+
+
+def create_category(
+    conn: sqlite3.Connection,
+    shop_id: int,
+    name: str,
+    icon_key: str | None = None,
+) -> int:
+    clean = (name or "").strip()
+    if not clean or fold(clean) == "bez kategorii":
+        raise InputError("Podaj poprawną nazwę kategorii")
+    key = (icon_key or "").strip().lower() or infer_category_icon(clean)
+    with transaction(conn):
+        get_shop(conn, shop_id)
+        try:
+            cur = conn.execute(
+                "INSERT INTO categories (shop_id, name, icon_key, created_at) VALUES (?, ?, ?, ?)",
+                (shop_id, clean, key, now_iso()),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise ConflictError(f"Kategoria {clean} już istnieje") from exc
+        cat_id = cur.lastrowid
+        enqueue_event(
+            conn,
+            shop_id,
+            "category.created",
+            f"Dodano kategorię {clean}",
+            {"category_id": cat_id, "name": clean, "icon_key": key},
+        )
+        return cat_id
+
+
+def delete_category(conn: sqlite3.Connection, shop_id: int, category_id: int) -> None:
+    with transaction(conn):
+        row = conn.execute(
+            "SELECT id, name FROM categories WHERE id = ? AND shop_id = ?",
+            (category_id, shop_id),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError(f"Kategoria {category_id} nie istnieje")
+        cat_name = row["name"]
+        cur = conn.execute(
+            "UPDATE products SET category = 'Bez kategorii', updated_at = ? WHERE shop_id = ? AND category = ?",
+            (now_iso(), shop_id, cat_name),
+        )
+        reassigned = cur.rowcount
+        conn.execute("DELETE FROM categories WHERE id = ? AND shop_id = ?", (category_id, shop_id))
+        enqueue_event(
+            conn,
+            shop_id,
+            "category.deleted",
+            f"Usunięto kategorię {cat_name}",
+            {"category_id": category_id, "name": cat_name, "reassigned_count": reassigned},
+        )
 
 
 def unique_shop_code(conn: sqlite3.Connection, base: str) -> str:
@@ -902,6 +1081,7 @@ def create_product(conn: sqlite3.Connection, shop_id: int, data: dict) -> int:
         except sqlite3.IntegrityError as exc:
             raise ConflictError(f"Produkt o SKU {data['sku']} już istnieje") from exc
         product_id = cur.lastrowid
+        ensure_category(conn, shop_id, (data.get("category") or "Bez kategorii").strip())
         purchase_price = round(float(data.get("purchase_price", 0)), 2)
         suppliers_payload = data.get("suppliers")
         if suppliers_payload is not None:
@@ -974,6 +1154,8 @@ def update_product(conn: sqlite3.Connection, shop_id: int, product_id: int, data
                 updates["ean"] = updates["ean"].strip() or None
             if "plu" in updates and updates["plu"] is not None:
                 updates["plu"] = updates["plu"].strip() or None
+            if "category" in updates and updates["category"] is not None:
+                updates["category"] = updates["category"].strip() or "Bez kategorii"
             updates["updated_at"] = now_iso()
             cols = ", ".join(f"{k} = ?" for k in updates)
             values = list(updates.values()) + [product_id, shop_id]
@@ -981,6 +1163,8 @@ def update_product(conn: sqlite3.Connection, shop_id: int, product_id: int, data
                 conn.execute(f"UPDATE products SET {cols} WHERE id = ? AND shop_id = ?", values)
             except sqlite3.IntegrityError as exc:
                 raise ConflictError("Produkt o takim SKU już istnieje") from exc
+            if "category" in updates:
+                ensure_category(conn, shop_id, updates["category"])
             if "stock_qty" in updates:
                 delta = float(updates["stock_qty"]) - float(existing["stock_qty"])
                 if abs(delta) > 1e-9:
@@ -1070,6 +1254,15 @@ def bulk_update_category(
             [cat, sub, sub, stamp, *shop_params, *clean_ids],
         )
         updated = cur.rowcount
+        affected_shops = [
+            int(r["shop_id"])
+            for r in conn.execute(
+                f"SELECT DISTINCT shop_id FROM products WHERE shop_id IN ({ph_shop}) AND id IN ({ph_prod})",
+                [*shop_params, *clean_ids],
+            ).fetchall()
+        ]
+        for sid in affected_shops:
+            ensure_category(conn, sid, cat)
         enqueue_event(
             conn,
             sids[0],

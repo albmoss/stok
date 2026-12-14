@@ -585,6 +585,28 @@ def load_shop_rules(conn: sqlite3.Connection, shop_id: int) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def load_allowed_categories(conn: sqlite3.Connection, shop_ids: int | list[int]) -> set[str]:
+    allowed = set(ALLOWED_CATEGORIES)
+    ph, sids = db.in_clause(db.normalize_shop_ids(shop_ids))
+    cat_rows = conn.execute(
+        f"SELECT DISTINCT name FROM categories WHERE shop_id IN ({ph})",
+        sids,
+    ).fetchall()
+    for r in cat_rows:
+        name = (r["name"] or "").strip()
+        if name and not is_uncategorized(name):
+            allowed.add(name)
+    prod_rows = conn.execute(
+        f"SELECT DISTINCT category FROM products WHERE shop_id IN ({ph}) AND active = 1",
+        sids,
+    ).fetchall()
+    for r in prod_rows:
+        name = (r["category"] or "").strip()
+        if name and not is_uncategorized(name):
+            allowed.add(name)
+    return allowed
+
+
 def build_shop_token_index(conn: sqlite3.Connection, shop_id: int) -> dict[str, list[tuple[set[str], str, str]]]:
     rows = conn.execute(
         "SELECT name, brand, manufacturer, category, subcategory FROM products "
@@ -724,6 +746,9 @@ def categorize_text(
     if short is not None:
         return CategorizeResult(short[0], short[1], "rules", 0.95)
 
+    if raw_cat_clean and not is_uncategorized(raw_cat_clean):
+        return CategorizeResult(raw_cat_clean, "", "unchanged", 1.0)
+
     tax = _match_taxonomy(combined, toks)
     if tax is not None:
         return CategorizeResult(tax[0], tax[1], "taxonomy", tax[2])
@@ -733,8 +758,6 @@ def categorize_text(
         if sim is not None:
             return CategorizeResult(sim[0], sim[1], "similarity", sim[2])
 
-    if raw_cat_clean and not is_uncategorized(raw_cat_clean):
-        return CategorizeResult(raw_cat_clean, "", "unchanged", 1.0)
     return CategorizeResult(UNCATEGORIZED_LABEL, "", "unchanged", 0.0)
 
 
@@ -804,7 +827,7 @@ def verify_llm_category(
     suggested_category: str,
     brand: str = "",
     manufacturer: str = "",
-    allowed_categories: set[str] | frozenset[str] | None = None,
+    allowed_categories: set[str] | frozenset[str] | list[str] | tuple[str, ...] | None = None,
 ) -> tuple[bool, str, str]:
     raw_cat = (suggested_category or "").strip()
     if not raw_cat or is_uncategorized(raw_cat):
@@ -833,7 +856,7 @@ def verify_llm_category(
 
     if has_food and canonical in NON_FOOD_CATEGORIES:
         return False, "", "food_assigned_to_non_food"
-    if has_dairy and canonical not in ("Nabiał", "Słodycze i przekąski", "Mrożonki"):
+    if has_dairy and canonical in ALLOWED_CATEGORIES and canonical not in ("Nabiał", "Słodycze i przekąski", "Mrożonki"):
         return False, "", "dairy_contradiction"
     if (has_hardware or has_chem) and canonical in FOOD_CATEGORIES:
         return False, "", "non_food_assigned_to_food"
@@ -870,6 +893,7 @@ def auto_categorize_shop(
     ph, params = db.in_clause(sids)
     rules_by_shop = {sid: load_shop_rules(conn, sid) for sid in sids}
     index_by_shop = {sid: build_shop_token_index(conn, sid) for sid in sids}
+    allowed_by_shop = {sid: load_allowed_categories(conn, sid) for sid in sids}
     rows = conn.execute(
         f"SELECT id, shop_id, name, brand, manufacturer, category, subcategory FROM products "
         f"WHERE shop_id IN ({ph}) AND active = 1 ORDER BY id",
@@ -880,6 +904,7 @@ def auto_categorize_shop(
     breakdown_counter: Counter = Counter()
     samples: list[dict] = []
     updates: list[tuple[str, str, str, int]] = []
+    ensured_cats: set[tuple[int, str]] = set()
     learned_rules: list[tuple[int, str, str, str]] = []
     unmatched: list[sqlite3.Row] = []
     unchanged = 0
@@ -908,6 +933,7 @@ def auto_categorize_shop(
         breakdown_counter[res.category] += 1
         new_sub = res.subcategory or r["subcategory"] or ""
         updates.append((res.category, new_sub, stamp, r["id"]))
+        ensured_cats.add((int(r["shop_id"]), res.category))
         if len(samples) < 25:
             samples.append(
                 {
@@ -921,7 +947,10 @@ def auto_categorize_shop(
             )
 
     if unmatched:
-        allowed_list = sorted(ALLOWED_CATEGORIES)
+        union_allowed: set[str] = set()
+        for cats in allowed_by_shop.values():
+            union_allowed.update(cats)
+        allowed_list = sorted(union_allowed)
         unmatched_by_id = {int(r["id"]): r for r in unmatched}
         suggestions_by_id: dict[int, dict] = {}
         for start in range(0, len(unmatched), LLM_BATCH_SIZE):
@@ -956,6 +985,7 @@ def auto_categorize_shop(
                 str(suggestion.get("category") or ""),
                 brand=r["brand"] or "",
                 manufacturer=r["manufacturer"] or "",
+                allowed_categories=allowed_by_shop.get(int(r["shop_id"]), ALLOWED_CATEGORIES),
             )
             if not ok or canonical_cat == old_cat:
                 rejected_llm_count += 1
@@ -966,6 +996,7 @@ def auto_categorize_shop(
             breakdown_counter[canonical_cat] += 1
             sub = str(suggestion.get("subcategory") or "").strip() or CANONICAL_SUBCATEGORY.get(canonical_cat, "") or (r["subcategory"] or "")
             updates.append((canonical_cat, sub, stamp, pid))
+            ensured_cats.add((int(r["shop_id"]), canonical_cat))
             pat = _derive_rule_pattern(r["name"], r["brand"] or "", str(suggestion.get("pattern") or ""))
             if pat:
                 learned_rules.append((int(r["shop_id"]), pat, canonical_cat, sub))
@@ -987,6 +1018,8 @@ def auto_categorize_shop(
                 "UPDATE products SET category = ?, subcategory = ?, updated_at = ? WHERE id = ?",
                 updates,
             )
+            for r_shop_id, cat in sorted(ensured_cats):
+                db.ensure_category(conn, r_shop_id, cat)
             for r_shop_id, pat, cat, sub in learned_rules:
                 conn.execute(
                     "INSERT INTO category_rules (shop_id, pattern, category, subcategory, match_type, priority, created_at) "

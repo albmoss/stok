@@ -2,7 +2,7 @@ import json
 import math
 import re
 import sqlite3
-from datetime import timedelta
+from datetime import date, timedelta
 
 from . import db, forecast, outbox
 from .textutil import fold
@@ -305,11 +305,37 @@ def list_products(
         f"FROM products WHERE shop_id IN ({ph}) AND active = 1 GROUP BY category ORDER BY category ASC",
         sids,
     ).fetchall()
-    categories = [r["category"] for r in cat_rows]
-    category_counts = [
-        {"category": r["category"], "count": int(r["cnt"]), "low_count": int(r["low_cnt"] or 0), "out_count": int(r["out_cnt"] or 0)}
+    stats_by_cat = {
+        r["category"]: (int(r["cnt"] or 0), int(r["low_cnt"] or 0), int(r["out_cnt"] or 0))
         for r in cat_rows
-    ]
+    }
+    cat_table_rows = conn.execute(
+        f"SELECT name, icon_key FROM categories WHERE shop_id IN ({ph}) ORDER BY name ASC, id ASC",
+        sids,
+    ).fetchall()
+    icon_by_cat: dict[str, str] = {}
+    for r in cat_table_rows:
+        if r["name"] not in icon_by_cat:
+            icon_by_cat[r["name"]] = r["icon_key"] or db.infer_category_icon(r["name"])
+
+    all_cat_names = sorted(set(stats_by_cat.keys()) | set(icon_by_cat.keys()))
+    categories = list(all_cat_names)
+    category_counts = []
+    category_meta = []
+    for name in all_cat_names:
+        cnt, low_cnt, out_cnt = stats_by_cat.get(name, (0, 0, 0))
+        category_counts.append(
+            {"category": name, "count": cnt, "low_count": low_cnt, "out_count": out_cnt}
+        )
+        category_meta.append(
+            {
+                "name": name,
+                "icon_key": icon_by_cat.get(name) or db.infer_category_icon(name),
+                "count": cnt,
+                "low_count": low_cnt,
+                "out_count": out_cnt,
+            }
+        )
     uncat_count = sum(c["count"] for c in category_counts if fold(c["category"]) in ("", "bez kategorii"))
 
     brand_rows = conn.execute(
@@ -327,7 +353,74 @@ def list_products(
         "categories": categories,
         "brands": brands,
         "category_counts": category_counts,
+        "category_meta": category_meta,
         "uncategorized_count": uncat_count,
+    }
+
+
+def list_categories(conn: sqlite3.Connection, shop_ids: int | list[int]) -> dict:
+    ph, sids = db.in_clause(db.normalize_shop_ids(shop_ids))
+    cat_rows = conn.execute(
+        f"SELECT id, shop_id, name, icon_key FROM categories WHERE shop_id IN ({ph}) ORDER BY name ASC, id ASC",
+        sids,
+    ).fetchall()
+    prod_rows = conn.execute(
+        f"SELECT category, COUNT(*) AS product_count, "
+        f"SUM(CASE WHEN stock_qty > 0 AND stock_qty <= min_stock THEN 1 ELSE 0 END) AS low_count, "
+        f"SUM(CASE WHEN stock_qty <= 0 THEN 1 ELSE 0 END) AS out_count "
+        f"FROM products WHERE shop_id IN ({ph}) AND active = 1 GROUP BY category",
+        sids,
+    ).fetchall()
+    stats = {
+        r["category"]: (
+            int(r["product_count"] or 0),
+            int(r["low_count"] or 0),
+            int(r["out_count"] or 0),
+        )
+        for r in prod_rows
+    }
+    merged: dict[str, dict] = {}
+    for r in cat_rows:
+        name = r["name"]
+        if name in merged:
+            continue
+        cnt, low_cnt, out_cnt = stats.get(name, (0, 0, 0))
+        merged[name] = {
+            "id": int(r["id"]),
+            "shop_id": int(r["shop_id"]),
+            "name": name,
+            "icon_key": r["icon_key"] or db.infer_category_icon(name),
+            "product_count": cnt,
+            "low_count": low_cnt,
+            "out_count": out_cnt,
+        }
+    items = sorted(merged.values(), key=lambda x: x["name"].lower())
+    return {"items": items}
+
+
+def get_category(conn: sqlite3.Connection, shop_ids: int | list[int], category_id: int) -> dict:
+    ph, sids = db.in_clause(db.normalize_shop_ids(shop_ids))
+    row = conn.execute(
+        f"SELECT id, shop_id, name, icon_key FROM categories WHERE shop_id IN ({ph}) AND id = ?",
+        [*sids, category_id],
+    ).fetchone()
+    if row is None:
+        raise db.NotFoundError(f"Kategoria {category_id} nie istnieje")
+    counts = conn.execute(
+        "SELECT COUNT(*) AS product_count, "
+        "SUM(CASE WHEN stock_qty > 0 AND stock_qty <= min_stock THEN 1 ELSE 0 END) AS low_count, "
+        "SUM(CASE WHEN stock_qty <= 0 THEN 1 ELSE 0 END) AS out_count "
+        "FROM products WHERE shop_id = ? AND active = 1 AND category = ?",
+        (row["shop_id"], row["name"]),
+    ).fetchone()
+    return {
+        "id": int(row["id"]),
+        "shop_id": int(row["shop_id"]),
+        "name": row["name"],
+        "icon_key": row["icon_key"] or db.infer_category_icon(row["name"]),
+        "product_count": int(counts["product_count"] or 0),
+        "low_count": int(counts["low_count"] or 0),
+        "out_count": int(counts["out_count"] or 0),
     }
 
 
@@ -684,6 +777,93 @@ def get_sale(conn: sqlite3.Connection, shop_ids: int | list[int], sale_id: int) 
     return _sale_dict(row, items)
 
 
+def _parse_iso_day(raw: str) -> date:
+    clean = (raw or "").strip()
+    if len(clean) != 10:
+        raise db.InputError("Nieprawidłowy format daty (oczekiwano YYYY-MM-DD)")
+    try:
+        return date.fromisoformat(clean)
+    except ValueError as exc:
+        raise db.InputError("Nieprawidłowy format daty (oczekiwano YYYY-MM-DD)") from exc
+
+
+def sales_day_drilldown(
+    conn: sqlite3.Connection,
+    shop_ids: int | list[int],
+    day_str: str,
+    register_id: int | None = None,
+) -> dict:
+    target = _parse_iso_day(day_str)
+    day_iso = target.isoformat()
+    next_day_iso = (target + timedelta(days=1)).isoformat()
+    ph, sids = db.in_clause(db.normalize_shop_ids(shop_ids))
+    where = [f"s.shop_id IN ({ph})", "s.sold_at >= ?", "s.sold_at < ?"]
+    params: list = [*sids, day_iso, next_day_iso]
+    if register_id is not None:
+        where.append("s.register_id = ?")
+        params.append(register_id)
+    where_sql = " AND ".join(where)
+
+    summary_row = conn.execute(
+        f"SELECT COUNT(DISTINCT s.id) AS receipts_count, "
+        f"COALESCE(SUM(si.qty * si.unit_price), 0) AS total_pln, "
+        f"COALESCE(SUM(si.qty), 0) AS units_sold "
+        f"FROM sales s LEFT JOIN sale_items si ON si.sale_id = s.id WHERE {where_sql}",
+        params,
+    ).fetchone()
+    receipts_count = int(summary_row["receipts_count"] or 0)
+    total_pln = round(float(summary_row["total_pln"] or 0.0), 2)
+    units_sold = round(float(summary_row["units_sold"] or 0.0), 3)
+    avg_basket_pln = round(total_pln / receipts_count, 2) if receipts_count > 0 else 0.0
+
+    pay_rows = conn.execute(
+        f"SELECT s.payment_method AS method, "
+        f"COUNT(DISTINCT s.id) AS count, "
+        f"COALESCE(SUM(si.qty * si.unit_price), 0) AS total_pln "
+        f"FROM sales s LEFT JOIN sale_items si ON si.sale_id = s.id "
+        f"WHERE {where_sql} GROUP BY s.payment_method ORDER BY total_pln DESC, count DESC, method ASC",
+        params,
+    ).fetchall()
+    payment_breakdown = [
+        {
+            "method": r["method"],
+            "count": int(r["count"] or 0),
+            "total_pln": round(float(r["total_pln"] or 0.0), 2),
+        }
+        for r in pay_rows
+    ]
+
+    top_rows = conn.execute(
+        f"SELECT si.product_id, p.name, p.unit, "
+        f"COALESCE(SUM(si.qty), 0) AS qty, "
+        f"COALESCE(SUM(si.qty * si.unit_price), 0) AS revenue_pln "
+        f"FROM sale_items si JOIN sales s ON s.id = si.sale_id JOIN products p ON p.id = si.product_id "
+        f"WHERE {where_sql} GROUP BY si.product_id, p.name, p.unit "
+        f"ORDER BY revenue_pln DESC, qty DESC, p.name ASC LIMIT 10",
+        params,
+    ).fetchall()
+    top_products = [
+        {
+            "product_id": int(r["product_id"]),
+            "name": r["name"],
+            "qty": round(float(r["qty"] or 0.0), 3),
+            "unit": r["unit"],
+            "revenue_pln": round(float(r["revenue_pln"] or 0.0), 2),
+        }
+        for r in top_rows
+    ]
+
+    return {
+        "date": day_iso,
+        "total_pln": total_pln,
+        "receipts_count": receipts_count,
+        "units_sold": units_sold,
+        "avg_basket_pln": avg_basket_pln,
+        "payment_breakdown": payment_breakdown,
+        "top_products": top_products,
+    }
+
+
 def list_sales(
     conn: sqlite3.Connection,
     shop_ids: int | list[int],
@@ -691,6 +871,7 @@ def list_sales(
     register_id: int | None = None,
     payment_method: str = "",
     q: str = "",
+    day: str = "",
     page: int = 1,
     page_size: int = 25,
 ) -> dict:
@@ -698,25 +879,40 @@ def list_sales(
     days = max(1, min(366, int(days)))
     start = (ref - timedelta(days=days - 1)).isoformat()
     ph, sids = db.in_clause(db.normalize_shop_ids(shop_ids))
-    where = [f"s.shop_id IN ({ph})", "s.sold_at >= ?"]
-    params: list = [*sids, start]
+
+    base_where = [f"s.shop_id IN ({ph})"]
+    base_params: list = [*sids]
     if register_id is not None:
-        where.append("s.register_id = ?")
-        params.append(register_id)
+        base_where.append("s.register_id = ?")
+        base_params.append(register_id)
     if payment_method:
-        where.append("s.payment_method = ?")
-        params.append(payment_method)
+        base_where.append("s.payment_method = ?")
+        base_params.append(payment_method)
     q_folded = fold(q).strip()
     if q_folded:
         like = f"%{q_folded}%"
-        where.append(
+        base_where.append(
             "(fold_txt(s.receipt_no) LIKE ? OR fold_txt(s.fiscal_number) LIKE ? "
             "OR fold_txt(s.cashier_name) LIKE ? OR EXISTS ("
             "SELECT 1 FROM sale_items si2 JOIN products p2 ON p2.id = si2.product_id "
             "WHERE si2.sale_id = s.id AND (fold_txt(p2.name) LIKE ? OR fold_txt(p2.sku) LIKE ?)"
             "))"
         )
-        params.extend([like, like, like, like, like])
+        base_params.extend([like, like, like, like, like])
+
+    chart_where = [*base_where, "s.sold_at >= ?"]
+    chart_params = [*base_params, start]
+    chart_where_sql = " AND ".join(chart_where)
+
+    if (day or "").strip():
+        target = _parse_iso_day(day)
+        day_iso = target.isoformat()
+        next_day_iso = (target + timedelta(days=1)).isoformat()
+        where = [*base_where, "s.sold_at >= ?", "s.sold_at < ?"]
+        params = [*base_params, day_iso, next_day_iso]
+    else:
+        where = chart_where
+        params = chart_params
     where_sql = " AND ".join(where)
 
     summary_row = conn.execute(
@@ -733,8 +929,8 @@ def list_sales(
         f"COALESCE(SUM(si.qty * si.unit_price), 0) AS revenue_pln, "
         f"COALESCE(SUM(si.qty), 0) AS units "
         f"FROM sales s JOIN sale_items si ON si.sale_id = s.id "
-        f"WHERE {where_sql} GROUP BY day ORDER BY day ASC",
-        params,
+        f"WHERE {chart_where_sql} GROUP BY day ORDER BY day ASC",
+        chart_params,
     ).fetchall()
     day_map = {r["day"]: (round(float(r["revenue_pln"]), 2), round(float(r["units"]), 1)) for r in day_rows}
     sales_by_day = []
@@ -987,9 +1183,15 @@ def dashboard(conn: sqlite3.Connection, shop_ids: int | list[int], days: int = 7
         f"ORDER BY (out_count * 3 + low_count) DESC, sales_7d_pln DESC",
         [*params, start7, *params],
     ).fetchall()
+    cat_icon_rows = conn.execute(
+        f"SELECT name, icon_key FROM categories WHERE shop_id IN ({ph}) ORDER BY id",
+        params,
+    ).fetchall()
+    cat_icons = {r["name"]: r["icon_key"] for r in cat_icon_rows}
     category_health = [
         {
             "category": r["category"],
+            "icon_key": cat_icons.get(r["category"], db.infer_category_icon(r["category"])),
             "total_skus": int(r["total_skus"]),
             "low_count": int(r["low_count"] or 0),
             "out_count": int(r["out_count"] or 0),

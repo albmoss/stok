@@ -1,9 +1,31 @@
-import { h, mount, fmt } from '../dom.js';
+import { h, mount, fmt, toNum } from '../dom.js';
 import { icon } from '../icons.js';
 import { api } from '../api.js';
-import { store, emit, navigateTo, isMultiShop, selectedShops } from '../store.js';
-import { IMPORT_KIND, IMPORT_FIELDS, EVENT_STATUS, statusBadge } from '../labels.js';
-import { badge, emptyState, field, toast, toastError } from '../ui.js';
+import { store, emit, navigateTo, consumeIntent, isMultiShop, selectedShops } from '../store.js';
+import { IMPORT_KIND, IMPORT_FIELDS, EVENT_STATUS, statusBadge as labelStatus } from '../labels.js';
+import { badge, statusBadge, emptyState, field, toast, toastError } from '../ui.js';
+
+const ISSUE_META = {
+  missing_sku: { label: 'Brak SKU', tone: 'warn', ic: 'alertTriangle' },
+  missing_name: { label: 'Brak nazwy', tone: 'crit', ic: 'alertCircle' },
+  ambiguous_name: { label: 'Niejasna nazwa', tone: 'warn', ic: 'alertTriangle' },
+  missing_category: { label: 'Brak kategorii', tone: 'warn', ic: 'tag' },
+  unknown_category: { label: 'Brak kategorii', tone: 'warn', ic: 'tag' },
+  missing_price: { label: 'Brak ceny', tone: 'warn', ic: 'alertTriangle' },
+  negative_stock: { label: 'Ujemny stan', tone: 'crit', ic: 'alertCircle' },
+  invalid_ean: { label: 'Błędny EAN', tone: 'warn', ic: 'alertTriangle' },
+  duplicate_sku: { label: 'Duplikat SKU', tone: 'warn', ic: 'alertTriangle' }
+};
+
+function normalizeIssue(raw) {
+  if (!raw) return { code: 'issue', label: 'Sprawdź', tone: 'warn', ic: 'alertTriangle' };
+  const code = typeof raw === 'string' ? raw : (raw.code || raw.type || raw.kind || '');
+  const label = typeof raw === 'string' ? (ISSUE_META[raw]?.label || raw) : (raw.label || raw.message || ISSUE_META[code]?.label || code);
+  const meta = ISSUE_META[code] || {};
+  const tone = (typeof raw === 'object' && raw.tone) || meta.tone || (String(label).toLowerCase().includes('brak nazwy') || String(label).toLowerCase().includes('ujemny') ? 'crit' : 'warn');
+  const ic = meta.ic || (tone === 'crit' ? 'alertCircle' : 'alertTriangle');
+  return { code, label, tone, ic };
+}
 
 const state = {
   preview: null,
@@ -13,6 +35,8 @@ const state = {
   shopName: '',
   registerId: '',
   saveProfileName: '',
+  autoGenerateSku: true,
+  rowOverrides: {},
   lastResult: null
 };
 
@@ -24,18 +48,28 @@ export default {
   resetState() {
     state.preview = null;
     state.mapping = {};
+    state.autoGenerateSku = true;
+    state.rowOverrides = {};
     state.lastResult = null;
   },
 
   async render(root) {
-    const [samplesRes, regRes, eventsRes] = await Promise.all([
+    const intent = consumeIntent('import');
+    if (intent) {
+      if (intent.shop_id != null) state.targetShopId = Number(intent.shop_id);
+      if (intent.mode) state.mode = intent.mode;
+    }
+
+    const [samplesRes, regRes, eventsRes, catRes] = await Promise.all([
       api.get('/import/sample-files').catch(() => ({ files: [] })),
       api.get('/pos/registers').catch(() => ({ items: [] })),
-      api.get('/events?limit=12').catch(() => ({ stats: { pending: 0, done: 0, failed: 0 }, items: [] }))
+      api.get('/events?limit=12').catch(() => ({ stats: { pending: 0, done: 0, failed: 0 }, items: [] })),
+      api.get('/categories').catch(() => ({ items: [] }))
     ]);
 
     const samples = samplesRes?.files || [];
     const registers = regRes?.items || [];
+    const shopCategories = (catRes?.items || []).map((c) => c.name).filter(Boolean).sort((a, b) => a.localeCompare(b, 'pl'));
     if (!state.registerId && registers[0]?.id) state.registerId = String(registers[0].id);
     if (!state.targetShopId) state.targetShopId = store.activeShopId;
 
@@ -48,7 +82,7 @@ export default {
       const step = state.lastResult ? 3 : state.preview ? 2 : 1;
       const defs = [
         { n: 1, title: 'Wybierz plik lub testowy eksport' },
-        { n: 2, title: 'Sprawdź dane i auto-kategoryzację' },
+        { n: 2, title: 'Sprawdź dane i uzupełnij braki' },
         { n: 3, title: 'Zapisz do bazy' }
       ];
       stepperSlot.replaceChildren(
@@ -99,7 +133,7 @@ export default {
                 'div',
                 { class: 'events-list' },
                 items.map((e) => {
-                  const st = statusBadge(EVENT_STATUS, e.status);
+                  const st = labelStatus(EVENT_STATUS, e.status);
                   return h(
                     'div',
                     { class: 'event-row' },
@@ -144,13 +178,58 @@ export default {
       }
     }
 
+    function initOverridesFromPreview(data) {
+      const overrides = {};
+      const items = Array.isArray(data?.review_items) ? data.review_items : [];
+      for (const item of items) {
+        const idx = item.row_index ?? item.index;
+        if (idx == null) continue;
+        const rawName = item.raw_name ?? item.name ?? '';
+        const catInit = item.category && item.category !== 'Bez kategorii' ? String(item.category) : '';
+        const priceInit = item.sell_price != null && item.sell_price !== '' && Number(item.sell_price) > 0 ? String(item.sell_price) : '';
+        const stockInit = item.stock_qty != null && item.stock_qty !== '' ? String(item.stock_qty) : '';
+        overrides[String(idx)] = {
+          row_index: Number(idx),
+          skip: Boolean(item.skip),
+          sku: item.sku != null ? String(item.sku) : '',
+          name: String(rawName),
+          category: catInit,
+          sell_price: priceInit,
+          stock_qty: stockInit,
+          dirty: {}
+        };
+      }
+      state.rowOverrides = overrides;
+      state.autoGenerateSku = true;
+    }
+
     function setPreview(data) {
       state.preview = data;
       state.mapping = { ...(data?.suggested_mapping || {}) };
+      initOverridesFromPreview(data);
       state.lastResult = null;
       resultSlot.replaceChildren();
       paintStepper();
       paintPreview();
+    }
+
+    function buildRowOverridesPayload() {
+      const out = {};
+      for (const [key, ov] of Object.entries(state.rowOverrides)) {
+        const clean = {};
+        if (ov.skip) {
+          clean.skip = true;
+          out[key] = clean;
+          continue;
+        }
+        if (ov.dirty?.sku && ov.sku.trim()) clean.sku = ov.sku.trim();
+        if (ov.dirty?.name && ov.name.trim()) clean.name = ov.name.trim();
+        if (ov.dirty?.category && ov.category.trim()) clean.category = ov.category.trim();
+        if (ov.dirty?.sell_price && ov.sell_price !== '') clean.sell_price = Math.max(0, toNum(ov.sell_price));
+        if (ov.dirty?.stock_qty && ov.stock_qty !== '') clean.stock_qty = Math.max(0, toNum(ov.stock_qty));
+        if (Object.keys(clean).length > 0) out[key] = clean;
+      }
+      return out;
     }
 
     async function commitImport() {
@@ -167,6 +246,11 @@ export default {
       if (p.import_kind === 'catalog') {
         body.mapping = state.mapping;
         body.mode = state.mode;
+        body.auto_generate_sku = Boolean(state.autoGenerateSku);
+        const overrides = buildRowOverridesPayload();
+        if (Object.keys(overrides).length > 0) {
+          body.row_overrides = overrides;
+        }
         if (state.mode === 'new_shop' && state.shopName.trim()) body.shop_name = state.shopName.trim();
         if (state.saveProfileName.trim()) body.save_profile_name = state.saveProfileName.trim();
       } else if (p.import_kind === 'pos_sales') {
@@ -174,13 +258,20 @@ export default {
       }
 
       try {
+        const wasNewShop = p.import_kind === 'catalog' && state.mode === 'new_shop';
         const res = await api.post('/import/commit', body);
         state.lastResult = res;
         state.preview = null;
+        state.rowOverrides = {};
+        state.mapping = {};
+        if (wasNewShop) {
+          state.mode = 'merge';
+          state.shopName = '';
+        }
         previewSlot.replaceChildren();
         paintStepper();
         paintResult();
-        emit('shops-refresh');
+        emit(wasNewShop ? 'shop-switched' : 'shops-refresh');
         loadEvents();
         toast('Import zakończony', 'ok');
       } catch (err) {
@@ -194,7 +285,7 @@ export default {
         resultSlot.replaceChildren();
         return;
       }
-      const kind = statusBadge(IMPORT_KIND, r.import_kind);
+      const kind = labelStatus(IMPORT_KIND, r.import_kind);
       let metrics = [];
       let nextBtn = null;
       if (r.import_kind === 'catalog') {
@@ -239,13 +330,204 @@ export default {
       );
     }
 
+    function buildReviewSection(p) {
+      const reviewItems = Array.isArray(p.review_items) ? p.review_items : [];
+      if (!reviewItems.length) return null;
+
+      const catListId = 'import-review-categories';
+      const hasMissingSku = reviewItems.some((it) =>
+        (it.issues || []).some((iss) => {
+          const norm = normalizeIssue(iss);
+          return norm.code === 'missing_sku' || norm.label.toLowerCase().includes('sku');
+        })
+      );
+
+      const totalReview = Number(p.review_count ?? reviewItems.length);
+      const hasNegStock = reviewItems.some((it) => (it.issues || []).includes('negative_stock'));
+
+      return h(
+        'section',
+        { class: 'review-panel' },
+        h('datalist', { id: catListId }, shopCategories.map((c) => h('option', { value: c }))),
+        h(
+          'div',
+          { class: 'review-head' },
+          h(
+            'div',
+            { class: 'review-head-left' },
+            h('h3', { class: 'section-title', style: { fontSize: '15px' } }, icon('alertTriangle', 16), `Pozycje wymagające decyzji (${fmt.num(totalReview)})`),
+            h('span', { class: 'section-meta' }, 'Uzupełnij brakujące dane albo zaznacz Pomiń przed zapisem')
+          ),
+          h(
+            'label',
+            { class: 'check-row' },
+            h('input', {
+              type: 'checkbox',
+              class: 'checkbox',
+              checked: state.autoGenerateSku,
+              onchange: (e) => {
+                state.autoGenerateSku = e.target.checked;
+                paintPreview();
+              }
+            }),
+            'Generuj brakujące SKU automatycznie'
+          )
+        ),
+        h(
+          'div',
+          { class: 'table-wrap' },
+          h(
+            'table',
+            { class: 'mini-table review-items-table' },
+            h(
+              'thead',
+              null,
+              h(
+                'tr',
+                null,
+                h('th', null, 'Wiersz'),
+                h('th', null, 'Problemy'),
+                hasMissingSku && !state.autoGenerateSku ? h('th', null, 'SKU') : null,
+                h('th', null, 'Nazwa produktu'),
+                h('th', null, 'Kategoria'),
+                h('th', null, 'Cena sprzedaży (zł)'),
+                hasNegStock ? h('th', null, 'Stan') : null,
+                h('th', { class: 'col-right' }, 'Pomiń')
+              )
+            ),
+            h(
+              'tbody',
+              null,
+              reviewItems.map((item, i) => {
+                const idx = item.row_index ?? item.index ?? (i + 1);
+                const key = String(idx);
+                const ov = state.rowOverrides[key] || {
+                  row_index: Number(idx),
+                  skip: false,
+                  sku: item.sku || '',
+                  name: item.raw_name ?? item.name ?? '',
+                  category: item.category && item.category !== 'Bez kategorii' ? item.category : '',
+                  sell_price: item.sell_price != null && Number(item.sell_price) > 0 ? String(item.sell_price) : '',
+                  stock_qty: item.stock_qty != null ? String(item.stock_qty) : '',
+                  dirty: {}
+                };
+                state.rowOverrides[key] = ov;
+
+                const issues = (item.issues || []).map(normalizeIssue);
+                const rowEl = h(
+                  'tr',
+                  { class: ov.skip ? 'review-row-skipped' : null },
+                  h('td', { class: 'num', style: { whiteSpace: 'nowrap', color: 'var(--muted)' } }, `#${idx}`),
+                  h(
+                    'td',
+                    null,
+                    h(
+                      'div',
+                      { class: 'review-issues' },
+                      issues.map((iss) => badge(iss.label, iss.tone, iss.ic))
+                    )
+                  ),
+                  hasMissingSku && !state.autoGenerateSku
+                    ? h(
+                        'td',
+                        null,
+                        h('input', {
+                          type: 'text',
+                          class: 'line-input review-input',
+                          disabled: ov.skip,
+                          placeholder: item.suggested_sku || 'Wpisz SKU',
+                          value: ov.sku,
+                          oninput: (e) => { ov.sku = e.target.value; ov.dirty.sku = true; }
+                        })
+                      )
+                    : null,
+                  h(
+                    'td',
+                    null,
+                    h('input', {
+                      type: 'text',
+                      class: 'line-input review-input',
+                      disabled: ov.skip,
+                      placeholder: 'Uzupełnij nazwę',
+                      value: ov.name,
+                      oninput: (e) => { ov.name = e.target.value; ov.dirty.name = true; }
+                    })
+                  ),
+                  h(
+                    'td',
+                    null,
+                    h('input', {
+                      type: 'text',
+                      class: 'line-input review-input',
+                      list: catListId,
+                      disabled: ov.skip,
+                      placeholder: item.suggested_category || 'Wybierz lub wpisz kategorię',
+                      value: ov.category,
+                      oninput: (e) => { ov.category = e.target.value; ov.dirty.category = true; }
+                    })
+                  ),
+                  h(
+                    'td',
+                    null,
+                    h('input', {
+                      type: 'number',
+                      class: 'line-input review-input',
+                      min: '0',
+                      step: '0.01',
+                      disabled: ov.skip,
+                      placeholder: '0.00',
+                      value: ov.sell_price,
+                      oninput: (e) => { ov.sell_price = e.target.value; ov.dirty.sell_price = true; }
+                    })
+                  ),
+                  hasNegStock
+                    ? h(
+                        'td',
+                        null,
+                        h('input', {
+                          type: 'number',
+                          class: 'line-input review-input',
+                          style: { minWidth: '76px' },
+                          min: '0',
+                          step: '1',
+                          disabled: ov.skip,
+                          placeholder: '0',
+                          value: ov.stock_qty,
+                          oninput: (e) => { ov.stock_qty = e.target.value; ov.dirty.stock_qty = true; }
+                        })
+                      )
+                    : null,
+                  h(
+                    'td',
+                    { class: 'col-right' },
+                    h('input', {
+                      type: 'checkbox',
+                      class: 'checkbox',
+                      checked: ov.skip,
+                      'aria-label': `Pomiń wiersz ${idx}`,
+                      onchange: (e) => {
+                        ov.skip = e.target.checked;
+                        rowEl.classList.toggle('review-row-skipped', ov.skip);
+                        for (const inp of rowEl.querySelectorAll('.review-input')) inp.disabled = ov.skip;
+                      }
+                    })
+                  )
+                );
+                return rowEl;
+              })
+            )
+          )
+        )
+      );
+    }
+
     function paintPreview() {
       const p = state.preview;
       if (!p) {
         previewSlot.replaceChildren();
         return;
       }
-      const kind = statusBadge(IMPORT_KIND, p.import_kind);
+      const kind = labelStatus(IMPORT_KIND, p.import_kind);
       const headers = p.headers || [];
       const rows = p.normalized_rows || p.sample_rows || [];
       const warnings = p.warnings || [];
@@ -254,6 +536,7 @@ export default {
       const verifiedLlmCount = Number(p.verified_llm_count) || 0;
       const autoCats = rows.map((r) => r.category).filter((c) => c && c !== 'Inne' && c !== 'Bez kategorii');
       const uniqueCats = [...new Set(autoCats)].slice(0, 8);
+      const reviewSection = p.import_kind === 'catalog' ? buildReviewSection(p) : null;
 
       const autoCatBanner = p.import_kind === 'catalog'
         ? h(
@@ -346,7 +629,7 @@ export default {
               ? field('Nazwa nowego sklepu', h('input', { type: 'text', class: 'input', placeholder: 'np. Sklep Osiedlowy', value: state.shopName, oninput: (e) => { state.shopName = e.target.value; } }))
               : (multiShopSelect || field('Zapisz profil mapowania', h('input', { type: 'text', class: 'input', placeholder: 'Opcjonalna nazwa profilu', value: state.saveProfileName, oninput: (e) => { state.saveProfileName = e.target.value; } }))),
             h('div', { style: { display: 'flex', alignItems: 'flex-end', justifyContent: 'flex-end', gap: '8px' } },
-              h('button', { type: 'button', class: 'btn', onclick: () => { state.preview = null; paintStepper(); paintPreview(); } }, 'Anuluj'),
+              h('button', { type: 'button', class: 'btn', onclick: () => { state.preview = null; state.rowOverrides = {}; state.mapping = {}; paintStepper(); paintPreview(); } }, 'Anuluj'),
               h('button', { type: 'button', class: 'btn btn-primary', onclick: commitImport }, icon('check', 15), 'Zapisz do bazy')
             )
           )
@@ -365,7 +648,7 @@ export default {
                 )
               : (multiShopSelect || h('div')),
             h('div', { style: { display: 'flex', alignItems: 'flex-end', justifyContent: 'flex-end', gap: '8px' } },
-              h('button', { type: 'button', class: 'btn', onclick: () => { state.preview = null; paintStepper(); paintPreview(); } }, 'Anuluj'),
+              h('button', { type: 'button', class: 'btn', onclick: () => { state.preview = null; state.rowOverrides = {}; state.mapping = {}; paintStepper(); paintPreview(); } }, 'Anuluj'),
               h('button', { type: 'button', class: 'btn btn-primary', onclick: commitImport }, icon('check', 15), 'Zapisz do bazy')
             )
           );
@@ -386,10 +669,12 @@ export default {
               p.detected_format && badge(String(p.detected_format).toUpperCase(), 'neutral'),
               p.detected_encoding && badge(p.detected_encoding, 'neutral'),
               p.detected_delimiter && badge(`Sep: ${p.detected_delimiter}`, 'neutral'),
-              badge(`${fmt.num(p.row_count ?? rows.length)} wierszy`, 'accent')
+              badge(`${fmt.num(p.row_count ?? rows.length)} wierszy`, 'accent'),
+              Array.isArray(p.review_items) && p.review_items.length > 0 && statusBadge('low', `${p.review_items.length} do decyzji`)
             )
           ),
           autoCatBanner,
+          reviewSection,
           warnings.length > 0 && h('div', { class: 'warn-box' }, warnings.slice(0, 6).map((w) => h('span', null, w))),
           mappingSection,
           rows.length > 0 &&

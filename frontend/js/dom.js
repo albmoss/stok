@@ -65,13 +65,26 @@ export const fmt = {
   moneyWhole: (v) => (valid(v) ? plnWholeFmt.format(Number(v)) : '-'),
   num: (v) => (valid(v) ? numFmt.format(Number(v)) : '-'),
   one: (v) => (valid(v) ? oneFmt.format(Number(v)) : '-'),
-  days(v) {
-    if (!valid(v)) return '-';
+  daysLeft(v, avgDaily = null) {
+    if (!valid(v)) return 'Brak ruchu';
+    if (valid(avgDaily) && Number(avgDaily) <= 0) return 'Brak ruchu';
     const n = Number(v);
-    if (n >= 999) return '99+ dni';
-    if (n < 1) return '<1 dzień';
-    if (n === 1) return '1 dzień';
-    return `${oneFmt.format(n)} dni`;
+    if (n < 0) return 'Brak';
+    if (n < 1) return '< 1 dzień';
+    if (n >= 60) return '60+ dni';
+    if (n <= 13) {
+      const whole = Math.max(1, Math.round(n));
+      return whole === 1 ? '1 dzień' : `${whole} dni`;
+    }
+    if (n <= 24) {
+      const weeks = Math.max(2, Math.round(n / 7));
+      return `${weeks} tyg.`;
+    }
+    if (n <= 44) return '~1 mies.';
+    return '~2 mies.';
+  },
+  days(v) {
+    return fmt.daysLeft(v);
   },
   pct: (v) => (valid(v) ? `${Math.round(Number(v))}%` : '-'),
   vat(v) {

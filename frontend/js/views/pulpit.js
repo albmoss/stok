@@ -2,12 +2,14 @@ import { h, fmt } from '../dom.js';
 import { icon, categoryIcon } from '../icons.js';
 import { api } from '../api.js';
 import { navigateTo, isMultiShop, selectedShops } from '../store.js';
-import { REGISTER_STATUS, statusBadge } from '../labels.js';
-import { badge, shopTag, supplierAvatar, emptyState, barChart7d } from '../ui.js';
-import { openOrderModal, openConfirmOrderReceiveModal } from '../modals.js';
+import { REGISTER_STATUS, statusBadge as labelStatus } from '../labels.js';
+import { statusBadge, statusMeta, shopTag, supplierAvatar, emptyState, barChart7d, salesDayDrawer } from '../ui.js';
+import { openOrderModal, openConfirmOrderReceiveModal, openSaleModal, openReceiptModal, openScanDocumentModal } from '../modals.js';
 
 const state = {
-  showAllRefills: false
+  showAllRefills: false,
+  showRefillHelp: false,
+  selectedDay: ''
 };
 
 export default {
@@ -17,6 +19,8 @@ export default {
 
   resetState() {
     state.showAllRefills = false;
+    state.showRefillHelp = false;
+    state.selectedDay = '';
   },
 
   async render(root) {
@@ -34,6 +38,11 @@ export default {
       ? (picked.length > 1 ? `Wszystkie sklepy (${picked.length})` : (shop.name || 'Pulpit sklepu'))
       : (shop.name || 'Pulpit sklepu');
 
+    const lowMeta = statusMeta('low');
+    const outMeta = statusMeta('out');
+    const delivMeta = statusMeta('deliveries');
+    const unpaidMeta = statusMeta('unpaid');
+
     const pulsePills = [
       h(
         'button',
@@ -50,10 +59,10 @@ export default {
         'button',
         {
           type: 'button',
-          class: ['pulse-pill', Number(k.low_stock_count) > 0 && 'tone-warn'],
+          class: ['pulse-pill', Number(k.low_stock_count) > 0 && `tone-${lowMeta.tone}`],
           onclick: () => navigateTo('magazyn', { stock_filter: 'low', category: '' })
         },
-        icon('alert', 14),
+        icon(lowMeta.icon, 14),
         h('strong', null, fmt.num(k.low_stock_count ?? 0)),
         'poniżej minimum'
       ),
@@ -61,10 +70,10 @@ export default {
         'button',
         {
           type: 'button',
-          class: ['pulse-pill', Number(k.out_of_stock_count) > 0 && 'tone-crit'],
+          class: ['pulse-pill', Number(k.out_of_stock_count) > 0 && `tone-${outMeta.tone}`],
           onclick: () => navigateTo('magazyn', { stock_filter: 'out', category: '' })
         },
-        icon('alert', 14),
+        icon(outMeta.icon, 14),
         h('strong', null, fmt.num(k.out_of_stock_count ?? 0)),
         fmt.plural(k.out_of_stock_count ?? 0, 'brak', 'braki', 'braków')
       ),
@@ -75,7 +84,7 @@ export default {
           class: 'pulse-pill',
           onclick: () => navigateTo('dostawy')
         },
-        icon('truck', 14),
+        icon(delivMeta.icon, 14),
         h('strong', null, fmt.num(k.pending_orders_count ?? 0)),
         fmt.plural(k.pending_orders_count ?? 0, 'dostawa w drodze', 'dostawy w drodze', 'dostaw w drodze')
       ),
@@ -83,10 +92,10 @@ export default {
         'button',
         {
           type: 'button',
-          class: ['pulse-pill', Number(k.unpaid_invoices_count) > 0 && (Number(k.overdue_invoices_count) > 0 ? 'tone-crit' : 'tone-warn')],
+          class: ['pulse-pill', Number(k.unpaid_invoices_count) > 0 && (Number(k.overdue_invoices_count) > 0 ? 'tone-crit' : `tone-${unpaidMeta.tone}`)],
           onclick: () => navigateTo('faktury', { filter: 'unpaid' })
         },
-        icon('file', 14),
+        icon(unpaidMeta.icon, 14),
         h('strong', null, fmt.num(k.unpaid_invoices_count ?? 0)),
         fmt.plural(k.unpaid_invoices_count ?? 0, 'nieopłacona faktura', 'nieopłacone faktury', 'nieopłaconych faktur')
       ),
@@ -103,6 +112,36 @@ export default {
       )
     ];
 
+    const quickShortcuts = [
+      { label: 'Nowa sprzedaż', ic: 'cart', run: () => openSaleModal() },
+      { label: 'Przyjęcie PZ', ic: 'inbox', run: () => openReceiptModal() },
+      { label: 'Nowe zamówienie', ic: 'clipboard', run: () => openOrderModal() },
+      { label: 'Skan dokumentu', ic: 'camera', run: () => openScanDocumentModal({ defaultKind: 'auto' }) },
+      { label: 'Import z kasy', ic: 'upload', run: () => navigateTo('import') }
+    ];
+
+    const quickStrip = h(
+      'div',
+      { class: 'quick-strip', role: 'toolbar', 'aria-label': 'Szybki dostęp' },
+      h('span', { class: 'quick-strip-label' }, 'Szybki dostęp'),
+      h(
+        'div',
+        { class: 'quick-strip-pills' },
+        quickShortcuts.map((q) =>
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'quick-pill',
+              onclick: q.run
+            },
+            icon(q.ic, 13),
+            q.label
+          )
+        )
+      )
+    );
+
     const header = h(
       'div',
       { class: 'page-head' },
@@ -110,9 +149,49 @@ export default {
         'div',
         { class: 'page-head-main' },
         h('h1', { class: 'page-title' }, headingTitle),
-        h('div', { class: 'pulse-pills' }, pulsePills)
+        h('div', { class: 'pulse-pills' }, pulsePills),
+        quickStrip
       )
     );
+
+    const refillHelpSlot = h('div');
+    const refillHelpBtn = h(
+      'button',
+      {
+        type: 'button',
+        class: 'chip chip-xs',
+        'aria-expanded': String(state.showRefillHelp),
+        'aria-pressed': String(state.showRefillHelp),
+        onclick: () => {
+          state.showRefillHelp = !state.showRefillHelp;
+          paintRefillHelp();
+        }
+      },
+      icon('helpCircle', 13),
+      'Jak to działa'
+    );
+
+    function paintRefillHelp() {
+      refillHelpBtn.setAttribute('aria-expanded', String(state.showRefillHelp));
+      refillHelpBtn.setAttribute('aria-pressed', String(state.showRefillHelp));
+      if (!state.showRefillHelp) {
+        refillHelpSlot.replaceChildren();
+        return;
+      }
+      refillHelpSlot.replaceChildren(
+        h(
+          'div',
+          { class: 'info-explain-box' },
+          h(
+            'ul',
+            { class: 'info-explain-list' },
+            h('li', null, h('strong', null, 'Skąd produkty na liście: '), 'trafiają tu towary ze stanem zero, poniżej minimum albo takie, których zapas skończy się przed kolejną dostawą.'),
+            h('li', null, h('strong', null, 'Skąd proponowana ilość: '), 'z tempa sprzedaży z ostatnich 7 dni i czasu dostawy hurtowni, z buforem bezpieczeństwa i zaokrągleniem do pełnego opakowania zbiorczego.'),
+            h('li', null, h('strong', null, 'Co oznacza "poniżej min.": '), 'to minimum logistyczne hurtowni (najniższa kwota zamówienia na darmową lub realizowaną dostawę). W szkicu możesz łatwo dobrać inne pozycje.')
+          )
+        )
+      );
+    }
 
     const refillListWrap = h('div', { class: 'refill-list' });
     const refillFooterWrap = h('div');
@@ -147,7 +226,7 @@ export default {
                 { class: 'refill-row-top' },
                 h('span', { class: 'refill-row-name' }, r.supplier_name),
                 shopTag(r.shop_name),
-                badge(contextParts, zeroCount > 0 || critCount > 0 ? 'crit' : 'warn')
+                zeroCount > 0 || critCount > 0 ? statusBadge('out', contextParts) : statusBadge('low', contextParts)
               ),
               h(
                 'div',
@@ -155,7 +234,14 @@ export default {
                 sched && h('span', null, sched),
                 r.rep_name && h('span', null, r.rep_name),
                 Number(r.min_order_pln) > 0 &&
-                  h('span', { class: r.below_min_order ? 'is-below' : null }, r.below_min_order ? `poniżej min. ${fmt.moneyWhole(r.min_order_pln)}` : `min. ${fmt.moneyWhole(r.min_order_pln)}`)
+                  h(
+                    'span',
+                    {
+                      class: r.below_min_order ? 'is-below' : null,
+                      title: 'Minimum logistyczne hurtowni'
+                    },
+                    r.below_min_order ? `poniżej min. ${fmt.moneyWhole(r.min_order_pln)}` : `min. ${fmt.moneyWhole(r.min_order_pln)}`
+                  )
               )
             ),
             h(
@@ -167,7 +253,7 @@ export default {
                 {
                   type: 'button',
                   class: 'btn btn-primary btn-sm',
-                  onclick: () => openOrderModal({ supplierId: r.supplier_id, prefillItems: items, fromRefill: true, refillMeta: r })
+                  onclick: () => openOrderModal({ supplierId: r.supplier_id, shopId: r.shop_id, prefillItems: items, fromRefill: true, refillMeta: r })
                 },
                 'Otwórz szkic'
               )
@@ -201,6 +287,7 @@ export default {
       }
     }
 
+    paintRefillHelp();
     paintRefills();
 
     const refillsPanel = h(
@@ -215,8 +302,14 @@ export default {
           h('h2', { class: 'section-title' }, icon('truck', 17), 'Sugerowane uzupełnienia'),
           h('div', { class: 'section-meta' }, 'Na podstawie braków i sprzedaży z 7 dni')
         ),
-        h('span', { class: 'section-meta' }, refills.length ? `${refills.length} ${fmt.plural(refills.length, 'dostawca', 'dostawców', 'dostawców')}` : 'Stany w normie')
+        h(
+          'div',
+          { class: 'chip-group' },
+          refillHelpBtn,
+          h('span', { class: 'section-meta' }, refills.length ? `${refills.length} ${fmt.plural(refills.length, 'dostawca', 'dostawców', 'dostawców')}` : 'Stany w normie')
+        )
       ),
+      refillHelpSlot,
       refillListWrap,
       refillFooterWrap
     );
@@ -227,7 +320,7 @@ export default {
       h(
         'div',
         { class: 'section-head', style: { marginBottom: '10px' } },
-        h('h2', { class: 'section-title' }, icon('inbox', 17), 'Dostawy w drodze'),
+        h('h2', { class: 'section-title' }, icon(delivMeta.icon, 17), 'Dostawy w drodze'),
         h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => navigateTo('dostawy') }, 'Wszystkie', icon('chevronRight', 14))
       ),
       deliveries.length
@@ -260,6 +353,44 @@ export default {
         : emptyState('Brak otwartych dostaw')
     );
 
+    const chartSlot = h('div');
+    const dayDrawerSlot = h('div');
+
+    function paintSalesChart() {
+      chartSlot.replaceChildren(
+        barChart7d(salesByDay, {
+          selectedDate: state.selectedDay,
+          onSelectDay: (dateStr) => {
+            state.selectedDay = state.selectedDay === dateStr ? '' : dateStr;
+            paintSalesChart();
+            paintDayDrawer();
+          }
+        })
+      );
+    }
+
+    function paintDayDrawer() {
+      if (!state.selectedDay) {
+        dayDrawerSlot.replaceChildren();
+        return;
+      }
+      dayDrawerSlot.replaceChildren(
+        salesDayDrawer({
+          date: state.selectedDay,
+          compact: true,
+          onClose: () => {
+            state.selectedDay = '';
+            paintSalesChart();
+            paintDayDrawer();
+          },
+          onShowReceipts: (dateStr) => navigateTo('sprzedaz', { day: dateStr })
+        })
+      );
+    }
+
+    paintSalesChart();
+    paintDayDrawer();
+
     const posCard = h(
       'section',
       { class: 'surface' },
@@ -269,13 +400,14 @@ export default {
         h('h2', { class: 'section-title' }, icon('monitor', 17), 'Kasy i utarg (7 dni)'),
         h('button', { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => navigateTo('sprzedaz') }, `Dziś: ${fmt.moneyWhole(k.sales_today_pln ?? 0)}`, icon('chevronRight', 14))
       ),
-      barChart7d(salesByDay),
+      chartSlot,
+      dayDrawerSlot,
       registers.length > 0 &&
         h(
           'div',
           { class: 'pos-mini-list' },
           registers.slice(0, 4).map((r) => {
-            const st = statusBadge(REGISTER_STATUS, r.status);
+            const st = labelStatus(REGISTER_STATUS, r.status);
             return h(
               'button',
               {
@@ -332,10 +464,10 @@ export default {
                   class: 'cat-tile',
                   onclick: () => navigateTo('magazyn', { category: c.category, stock_filter: 'all' })
                 },
-                h('span', { class: 'cat-tile-ic' }, categoryIcon(c.category, 15)),
+                h('span', { class: 'cat-tile-ic' }, categoryIcon(c.category, c.icon_key, 15)),
                 h('span', { class: 'cat-tile-name' }, c.category),
                 h('span', { class: 'cat-tile-meta' }, `${fmt.num(c.total_skus)} SKU`),
-                out > 0 ? badge(`${out} brak`, 'crit') : low > 0 ? badge(`${low} niskich`, 'warn') : badge('OK', 'ok')
+                out > 0 ? statusBadge('out', `${out} brak`) : low > 0 ? statusBadge('low', `${low} niskich`) : statusBadge('ok', 'OK')
               );
             })
           )

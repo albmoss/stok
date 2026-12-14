@@ -17,6 +17,66 @@ _ENV_LINE_RE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=")
 _KNOWN_PREFIXES = ("sk-proj-", "sk-ant-", "sk-or-")
 
 
+def detect_provider_from_key(raw: str) -> dict:
+    value = (raw or "").strip()
+    lower = value.lower()
+    if lower.startswith("sk-ant-"):
+        return {
+            "provider": "anthropic",
+            "base_url": "",
+            "default_model": "claude-haiku-4-5",
+            "label": "Anthropic Claude",
+        }
+    if value.startswith("AIza"):
+        return {
+            "provider": "gemini",
+            "base_url": "",
+            "default_model": "gemini-2.5-flash",
+            "label": "Google Gemini",
+        }
+    if lower.startswith("sk-or-"):
+        return {
+            "provider": "custom",
+            "base_url": "https://openrouter.ai/api/v1",
+            "default_model": "google/gemini-2.5-flash",
+            "label": "OpenRouter",
+        }
+    if lower.startswith("xai-"):
+        return {
+            "provider": "custom",
+            "base_url": "https://api.x.ai/v1",
+            "default_model": "grok-3-mini",
+            "label": "xAI / Grok",
+        }
+    if lower.startswith("gsk_"):
+        return {
+            "provider": "custom",
+            "base_url": "https://api.groq.com/openai/v1",
+            "default_model": "llama-3.3-70b-versatile",
+            "label": "Groq",
+        }
+    if lower.startswith("sk-"):
+        return {
+            "provider": "openai",
+            "base_url": "",
+            "default_model": "gpt-6-luna",
+            "label": "OpenAI",
+        }
+    if lower.startswith("http://") or lower.startswith("https://"):
+        return {
+            "provider": "custom",
+            "base_url": value,
+            "default_model": "llama3.2-vision",
+            "label": "Własny endpoint / Ollama",
+        }
+    return {
+        "provider": "custom",
+        "base_url": "https://openrouter.ai/api/v1",
+        "default_model": "",
+        "label": "Własny klucz",
+    }
+
+
 def mask_key(value: str) -> str:
     cleaned = (value or "").strip()
     if not cleaned:
@@ -122,6 +182,38 @@ def apply_settings_update(env_path: Path, payload: dict) -> Settings:
 
     if payload.get("llm_provider") is not None:
         updates["LLM_PROVIDER"] = str(payload["llm_provider"]).strip().lower()
+
+    quick_raw = str(payload.get("quick_api_key") or "").strip()
+    if quick_raw:
+        detected = detect_provider_from_key(quick_raw)
+        prov = detected["provider"]
+        quick_model = str(payload.get("quick_model") or "").strip()
+        quick_base_url = str(payload.get("quick_base_url") or "").strip()
+        is_url = quick_raw.lower().startswith(("http://", "https://"))
+
+        if prov == "gemini":
+            updates["GEMINI_API_KEY"] = quick_raw
+            clear_env_keys.discard("GEMINI_API_KEY")
+            updates["GEMINI_MODEL"] = quick_model or detected["default_model"]
+        elif prov == "anthropic":
+            updates["ANTHROPIC_API_KEY"] = quick_raw
+            clear_env_keys.discard("ANTHROPIC_API_KEY")
+            updates["ANTHROPIC_MODEL"] = quick_model or detected["default_model"]
+        elif prov == "openai":
+            updates["OPENAI_API_KEY"] = quick_raw
+            clear_env_keys.discard("OPENAI_API_KEY")
+            updates["OPENAI_MODEL"] = quick_model or detected["default_model"]
+        else:
+            if is_url:
+                clear_env_keys.add("CUSTOM_LLM_API_KEY")
+            else:
+                updates["CUSTOM_LLM_API_KEY"] = quick_raw
+                clear_env_keys.discard("CUSTOM_LLM_API_KEY")
+            updates["CUSTOM_LLM_BASE_URL"] = quick_base_url or detected["base_url"]
+            updates["CUSTOM_LLM_MODEL"] = quick_model or detected["default_model"]
+
+        if payload.get("llm_provider") is None and get_settings().llm_provider == "none":
+            updates["LLM_PROVIDER"] = "auto"
 
     key_field_map = (
         ("gemini_api_key", "GEMINI_API_KEY"),

@@ -128,6 +128,7 @@ PAYMENT_ALIASES = {
 FOOTER_WORDS = ("razem", "suma", "total", "podsumowanie", "ogolem")
 POLISH_CHARS = set("ąćęłńóśźżĄĆĘŁŃÓŚŹŻ")
 MAX_SAMPLE_ROWS = 10
+MAX_REVIEW_ITEMS = 100
 
 EPP_TOWARY_HEADERS = [
     "Typ",
@@ -587,39 +588,100 @@ def parse_variable_weight_ean(ean: str) -> tuple[str, str, float] | None:
     return plu5, plu4, round(weight_5, 3)
 
 
+@dataclass
+class CatalogNormalizeResult:
+    rows: list[dict]
+    auto_cat_count: int
+    warnings: list[str]
+    review_items: list[dict]
+    review_count: int
+    skipped_count: int
+    review_resolved_count: int
+
+
+def _is_valid_ean(ean: str | None) -> bool:
+    cleaned = (ean or "").strip()
+    if not cleaned:
+        return True
+    compact = re.sub(r"[\s-]+", "", cleaned)
+    if not compact.isdigit() or len(compact) not in (8, 13):
+        return False
+    nums = [int(c) for c in compact]
+    if len(nums) == 13:
+        total = sum(d if i % 2 == 0 else d * 3 for i, d in enumerate(nums[:12]))
+    else:
+        total = sum(d * 3 if i % 2 == 0 else d for i, d in enumerate(nums[:7]))
+    return nums[-1] == (10 - (total % 10)) % 10
+
+
+def _is_ambiguous_name(name: str) -> bool:
+    cleaned = (name or "").strip()
+    if not cleaned:
+        return False
+    letters = sum(1 for ch in cleaned if ch.isalpha())
+    digits = sum(1 for ch in cleaned if ch.isdigit())
+    if letters < 3:
+        return True
+    if digits > 0 and digits > letters:
+        return True
+    words = [w for w in re.split(r"[\s/_-]+", cleaned) if w]
+    alpha_words = [w for w in words if w.isalpha() and len(w) >= 3]
+    return not alpha_words
+
+
+def _effective_override(row_overrides: dict | None, idx: int) -> dict | None:
+    if not row_overrides:
+        return None
+    ov = row_overrides.get(str(idx))
+    if ov is None:
+        ov = row_overrides.get(idx)
+    if not isinstance(ov, dict) or not ov:
+        return None
+    if ov.get("skip"):
+        return ov
+    for key in ("name", "sku", "ean", "category", "sell_price", "purchase_price", "stock_qty", "unit"):
+        val = ov.get(key)
+        if val is not None and str(val).strip() != "":
+            return ov
+    return None
+
+
 def _normalize_catalog_rows(
     rows: list[dict],
     mapping: dict[str, str],
     rules: list[dict],
     shop_index: dict,
-) -> tuple[list[dict], int, list[str]]:
+    row_overrides: dict[str, dict] | None = None,
+    auto_generate_sku: bool = True,
+) -> CatalogNormalizeResult:
     normalized: list[dict] = []
     warnings: list[str] = []
+    review_items: list[dict] = []
+    review_count = 0
     auto_cat_count = 0
     seen_skus: set[str] = set()
-    skipped = 0
+    skipped_no_name = 0
+    skipped_no_sku = 0
+    skipped_by_user = 0
+    review_resolved_count = 0
+    auto_sku_seq = 0
 
     for idx, row in enumerate(rows, start=1):
         def get_field(f: str):
             col = mapping.get(f)
             return row.get(col) if col else None
 
-        name = str(get_field("name") or "").strip()
-        if not name:
-            skipped += 1
-            continue
-        sku = _clean_code(get_field("sku"))
-        ean = _clean_code(get_field("ean")) or None
-        plu = _clean_code(get_field("plu")) or None
-        if not sku:
-            sku = ean or f"IMP-{idx:04d}"
-        base_sku = sku
-        suffix = 2
-        while sku in seen_skus:
-            sku = f"{base_sku}-{suffix}"
-            suffix += 1
-        seen_skus.add(sku)
+        ov = _effective_override(row_overrides, idx)
+        if ov is not None:
+            review_resolved_count += 1
+            if ov.get("skip"):
+                skipped_by_user += 1
+                continue
 
+        name = str(get_field("name") or "").strip()
+        sku = _clean_code(get_field("sku"))
+        ean_str = _clean_code(get_field("ean"))
+        plu = _clean_code(get_field("plu")) or None
         brand = str(get_field("brand") or "").strip()
         manufacturer = str(get_field("manufacturer") or "").strip()
         variant_size = str(get_field("variant_size") or "").strip()
@@ -627,33 +689,132 @@ def _normalize_catalog_rows(
         pack_size = max(1, int(round(pack_raw))) if pack_raw and pack_raw >= 1 else 1
         raw_cat = str(get_field("category") or "").strip()
         raw_sub = str(get_field("subcategory") or "").strip()
-
-        cat_res = categorizer.categorize_text(
-            name,
-            brand=brand,
-            manufacturer=manufacturer,
-            raw_category=raw_cat,
-            rules=rules,
-            shop_index=shop_index,
-        )
-        final_cat = cat_res.category
-        final_sub = raw_sub or cat_res.subcategory
-        if cat_res.method in ("rules", "taxonomy", "similarity") and (
-            categorizer.is_uncategorized(raw_cat) or fold(raw_cat) != fold(final_cat)
-        ):
-            auto_cat_count += 1
-
-        unit = _clean_unit(get_field("unit"))
-        stock_qty = max(0.0, round(float(parse_number(get_field("stock_qty")) or 0.0), 3))
-        min_stock = max(0.0, round(float(parse_number(get_field("min_stock")) or 0.0), 3))
-        purchase_price = max(0.0, round(float(parse_number(get_field("purchase_price")) or 0.0), 2))
-        sell_price = max(0.0, round(float(parse_number(get_field("sell_price")) or 0.0), 2))
+        unit_raw = get_field("unit")
+        raw_stock = parse_number(get_field("stock_qty"))
+        raw_min_stock = parse_number(get_field("min_stock"))
+        raw_purchase = parse_number(get_field("purchase_price"))
+        raw_sell = parse_number(get_field("sell_price"))
         vat_rate = _clean_vat(get_field("vat_rate"))
         supplier_name = str(get_field("supplier_name") or "").strip()
+        cat_override = ""
+
+        if ov is not None:
+            if ov.get("name") is not None and str(ov["name"]).strip():
+                name = str(ov["name"]).strip()
+            if ov.get("sku") is not None and str(ov["sku"]).strip():
+                sku = _clean_code(ov["sku"])
+            if ov.get("ean") is not None:
+                ean_str = _clean_code(ov["ean"])
+            if ov.get("category") is not None and str(ov["category"]).strip():
+                cat_override = str(ov["category"]).strip()
+            if ov.get("unit") is not None and str(ov["unit"]).strip():
+                unit_raw = ov["unit"]
+            if "sell_price" in ov and ov["sell_price"] is not None and str(ov["sell_price"]).strip() != "":
+                parsed_sell = parse_number(ov["sell_price"])
+                if parsed_sell is not None:
+                    raw_sell = parsed_sell
+            if "purchase_price" in ov and ov["purchase_price"] is not None and str(ov["purchase_price"]).strip() != "":
+                parsed_buy = parse_number(ov["purchase_price"])
+                if parsed_buy is not None:
+                    raw_purchase = parsed_buy
+            if "stock_qty" in ov and ov["stock_qty"] is not None and str(ov["stock_qty"]).strip() != "":
+                parsed_stock = parse_number(ov["stock_qty"])
+                if parsed_stock is not None:
+                    raw_stock = parsed_stock
+
+        if cat_override:
+            final_cat = cat_override
+            final_sub = raw_sub
+        else:
+            cat_res = categorizer.categorize_text(
+                name,
+                brand=brand,
+                manufacturer=manufacturer,
+                raw_category=raw_cat,
+                rules=rules,
+                shop_index=shop_index,
+            )
+            final_cat = cat_res.category
+            final_sub = raw_sub or cat_res.subcategory
+            if name and cat_res.method in ("rules", "taxonomy", "similarity") and (
+                categorizer.is_uncategorized(raw_cat) or fold(raw_cat) != fold(final_cat)
+            ):
+                auto_cat_count += 1
+
+        unit = _clean_unit(unit_raw)
+        stock_qty = max(0.0, round(float(raw_stock), 3)) if raw_stock is not None else 0.0
+        min_stock = max(0.0, round(float(raw_min_stock), 3)) if raw_min_stock is not None else 0.0
+        purchase_price = max(0.0, round(float(raw_purchase), 2)) if raw_purchase is not None else 0.0
+        sell_price = max(0.0, round(float(raw_sell), 2)) if raw_sell is not None else 0.0
+
+        issues: list[str] = []
+        if not name:
+            issues.append("missing_name")
+        elif _is_ambiguous_name(name):
+            issues.append("ambiguous_name")
+        if not sku and not ean_str:
+            issues.append("missing_sku")
+        if categorizer.is_uncategorized(final_cat):
+            issues.append("unknown_category")
+        if raw_sell is None or raw_sell <= 0:
+            issues.append("missing_price")
+        if raw_stock is not None and raw_stock < 0:
+            issues.append("negative_stock")
+        if ean_str and not _is_valid_ean(ean_str):
+            issues.append("invalid_ean")
+
+        if issues:
+            review_count += 1
+            suggested_sku = ""
+            if "missing_sku" in issues:
+                auto_sku_seq += 1
+                suggested_sku = f"AUTO-{auto_sku_seq:04d}"
+            suggested_category = "" if categorizer.is_uncategorized(final_cat) else final_cat
+            if len(review_items) < MAX_REVIEW_ITEMS:
+                review_items.append(
+                    {
+                        "row_index": idx,
+                        "raw_name": name,
+                        "sku": sku,
+                        "ean": ean_str,
+                        "category": final_cat,
+                        "stock_qty": stock_qty if raw_stock is not None else None,
+                        "sell_price": round(float(raw_sell), 2) if raw_sell is not None else None,
+                        "purchase_price": round(float(raw_purchase), 2) if raw_purchase is not None else None,
+                        "unit": unit,
+                        "issues": issues,
+                        "suggested_sku": suggested_sku,
+                        "suggested_category": suggested_category,
+                    }
+                )
+
+        if not name:
+            skipped_no_name += 1
+            continue
+
+        ean = ean_str or None
+        sku_generated = False
+        if not sku:
+            if ean:
+                sku = ean
+            elif auto_generate_sku:
+                sku = f"IMP-{idx:05d}"
+                sku_generated = True
+            else:
+                skipped_no_sku += 1
+                continue
+
+        base_sku = sku
+        suffix = 2
+        while sku in seen_skus:
+            sku = f"{base_sku}-{suffix}"
+            suffix += 1
+        seen_skus.add(sku)
 
         normalized.append(
             {
                 "sku": sku,
+                "sku_generated": sku_generated,
                 "ean": ean,
                 "plu": plu,
                 "name": name,
@@ -673,9 +834,23 @@ def _normalize_catalog_rows(
                 "supplier_name": supplier_name,
             }
         )
-    if skipped:
-        warnings.append(f"Pominięto {skipped} {plural(skipped, 'wiersz', 'wiersze', 'wierszy')} bez nazwy produktu")
-    return normalized, auto_cat_count, warnings
+
+    if skipped_no_name:
+        warnings.append(f"Pominięto {skipped_no_name} {plural(skipped_no_name, 'wiersz', 'wiersze', 'wierszy')} bez nazwy produktu")
+    if skipped_no_sku:
+        warnings.append(f"Pominięto {skipped_no_sku} {plural(skipped_no_sku, 'wiersz', 'wiersze', 'wierszy')} bez SKU i kodu EAN")
+    if skipped_by_user:
+        warnings.append(f"Pominięto ręcznie {skipped_by_user} {plural(skipped_by_user, 'wiersz', 'wiersze', 'wierszy')}")
+
+    return CatalogNormalizeResult(
+        rows=normalized,
+        auto_cat_count=auto_cat_count,
+        warnings=warnings,
+        review_items=review_items,
+        review_count=review_count,
+        skipped_count=skipped_no_name + skipped_no_sku + skipped_by_user,
+        review_resolved_count=review_resolved_count,
+    )
 
 
 def _normalize_pos_rows(rows: list[dict], mapping: dict[str, str]) -> tuple[list[dict], list[str]]:
@@ -759,13 +934,19 @@ def preview(
     shop_id = db.active_shop_id(conn)
     warnings = list(parsed.warnings)
     auto_cat_count = 0
+    review_items: list[dict] = []
+    review_count = 0
 
     if parsed.import_kind == "catalog":
         mapping, confidence = suggest_catalog_mapping(parsed.headers, parsed.rows)
         rules = categorizer.load_shop_rules(conn, shop_id)
         shop_index = categorizer.build_shop_token_index(conn, shop_id)
-        normalized, auto_cat_count, norm_warnings = _normalize_catalog_rows(parsed.rows, mapping, rules, shop_index)
-        warnings.extend(norm_warnings)
+        norm = _normalize_catalog_rows(parsed.rows, mapping, rules, shop_index)
+        normalized = norm.rows
+        auto_cat_count = norm.auto_cat_count
+        review_items = norm.review_items
+        review_count = norm.review_count
+        warnings.extend(norm.warnings)
     elif parsed.import_kind == "pos_sales":
         mapping, confidence = suggest_pos_mapping(parsed.headers)
         normalized, norm_warnings = _normalize_pos_rows(parsed.rows, mapping)
@@ -788,6 +969,8 @@ def preview(
         "sample_rows": parsed.rows[:MAX_SAMPLE_ROWS],
         "normalized_rows": normalized[:MAX_SAMPLE_ROWS],
         "row_count": len(normalized),
+        "review_items": review_items,
+        "review_count": review_count,
         "warnings": warnings,
         "raw_text": raw_text,
         "filename": filename,
@@ -888,6 +1071,8 @@ def _commit_catalog(
     save_profile_name: str | None,
     encoding: str | None,
     target_shop_id: int | None = None,
+    row_overrides: dict[str, dict] | None = None,
+    auto_generate_sku: bool = True,
 ) -> dict:
     if mode == "new_shop":
         name = (shop_name or "Nowy sklep").strip()
@@ -903,12 +1088,21 @@ def _commit_catalog(
 
     rules = categorizer.load_shop_rules(conn, shop_id)
     shop_index = categorizer.build_shop_token_index(conn, shop_id)
-    normalized, auto_cat_count, norm_warnings = _normalize_catalog_rows(parsed.rows, mapping, rules, shop_index)
-    warnings = list(parsed.warnings) + norm_warnings
+    norm = _normalize_catalog_rows(
+        parsed.rows,
+        mapping,
+        rules,
+        shop_index,
+        row_overrides=row_overrides,
+        auto_generate_sku=auto_generate_sku,
+    )
+    normalized = norm.rows
+    auto_cat_count = norm.auto_cat_count
+    warnings = list(parsed.warnings) + norm.warnings
 
     imported = 0
     updated = 0
-    skipped = len(parsed.rows) - len(normalized)
+    skipped = norm.skipped_count
     stamp = db.now_iso()
 
     with db.transaction(conn):
@@ -919,6 +1113,8 @@ def _commit_catalog(
         sup_map = {fold(r["name"]): r["id"] for r in sup_rows}
         existing_rows = conn.execute("SELECT id, sku, stock_qty FROM products WHERE shop_id = ?", (shop_id,)).fetchall()
         existing_map = {r["sku"]: (r["id"], float(r["stock_qty"])) for r in existing_rows}
+        used_skus = set(existing_map.keys())
+        auto_seq = 1
 
         for item in normalized:
             supplier_id = None
@@ -932,7 +1128,15 @@ def _commit_catalog(
                     sup_map[skey] = cur.lastrowid
                 supplier_id = sup_map[skey]
 
-            if item["sku"] in existing_map:
+            if item.get("sku_generated"):
+                candidate = item["sku"]
+                while candidate in used_skus:
+                    candidate = f"IMP-{auto_seq:05d}"
+                    auto_seq += 1
+                item["sku"] = candidate
+                used_skus.add(candidate)
+
+            if not item.get("sku_generated") and item["sku"] in existing_map:
                 pid, old_stock = existing_map[item["sku"]]
                 conn.execute(
                     "UPDATE products SET ean = COALESCE(?, ean), plu = COALESCE(?, plu), name = ?, "
@@ -1014,6 +1218,9 @@ def _commit_catalog(
                     db.log_movement(conn, shop_id, pid, item["stock_qty"], "Import katalogu", "import", None, stamp)
                 imported += 1
 
+        for cat_name in sorted({it["category"] for it in normalized if it.get("category")}):
+            db.ensure_category(conn, shop_id, cat_name)
+
         db.enqueue_event(
             conn,
             shop_id,
@@ -1028,6 +1235,7 @@ def _commit_catalog(
         "updated_count": updated,
         "skipped_count": max(0, skipped),
         "auto_categorized_count": auto_cat_count,
+        "review_resolved_count": norm.review_resolved_count,
         "warnings": warnings,
         "shop_id": shop_id,
     }
@@ -1245,6 +1453,8 @@ def commit(
     save_profile_name: str | None = None,
     encoding: str | None = None,
     shop_id: int | None = None,
+    row_overrides: dict[str, dict] | None = None,
+    auto_generate_sku: bool = True,
 ) -> dict:
     parsed = parse_source(raw_text, filename=filename, delimiter=delimiter)
     kind = import_kind or parsed.import_kind
@@ -1254,4 +1464,15 @@ def commit(
         use_map = mapping or suggest_pos_mapping(parsed.headers)[0]
         return _commit_pos_sales(conn, parsed, use_map, register_id, save_profile_name, encoding, target_shop_id=shop_id)
     use_map = mapping or suggest_catalog_mapping(parsed.headers, parsed.rows)[0]
-    return _commit_catalog(conn, parsed, use_map, mode, shop_name, save_profile_name, encoding, target_shop_id=shop_id)
+    return _commit_catalog(
+        conn,
+        parsed,
+        use_map,
+        mode,
+        shop_name,
+        save_profile_name,
+        encoding,
+        target_shop_id=shop_id,
+        row_overrides=row_overrides,
+        auto_generate_sku=auto_generate_sku,
+    )
