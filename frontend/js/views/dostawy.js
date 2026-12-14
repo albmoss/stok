@@ -1,7 +1,7 @@
 import { h, mount, fmt, debounce } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, qs } from '../api.js';
-import { badge, statusBadge, statusMeta, shopTag, emptyState, loadingState, errorState, paginationBar } from '../ui.js';
+import { badge, statusBadge, statusMeta, statPill, pageHeader, shopTag, emptyState, loadingState, errorState, paginationBar } from '../ui.js';
 import { openConfirmOrderReceiveModal } from '../modals.js';
 
 const state = {
@@ -26,14 +26,23 @@ export default {
     const ordersRes = await api.get('/orders?order_type=supplier&status=sent');
     const openOrders = ordersRes?.items || [];
 
-    const pulseEl = h('div', { class: 'pulse-line' });
+    const pulseEl = h('div', { class: 'pulse-pills' });
     const historySlot = h('div');
     let fetchToken = 0;
 
     function paintPulse(receiptsTotal = 0) {
       pulseEl.replaceChildren(
-        h('span', { class: 'pulse-item' }, h('strong', null, fmt.num(openOrders.length)), 'oczekujących dostaw'),
-        h('span', { class: 'pulse-item' }, h('strong', null, fmt.num(receiptsTotal)), 'dokumentów PZ')
+        statPill({
+          iconName: 'truck',
+          value: fmt.num(openOrders.length),
+          label: fmt.plural(openOrders.length, 'dostawa w drodze', 'dostawy w drodze', 'dostaw w drodze'),
+          tone: openOrders.length > 0 ? 'accent' : null
+        }),
+        statPill({
+          iconName: 'inbox',
+          value: fmt.num(receiptsTotal),
+          label: fmt.plural(receiptsTotal, 'dokument PZ', 'dokumenty PZ', 'dokumentów PZ')
+        })
       );
     }
 
@@ -195,49 +204,46 @@ export default {
       }
     }
 
-    const head = h(
-      'div',
-      { class: 'page-head' },
-      h('div', { class: 'page-head-main' }, h('h1', { class: 'page-title' }, 'Dostawy i przyjęcia PZ'), pulseEl)
-    );
+    const head = pageHeader({
+      iconName: 'truck',
+      tone: 'cyan',
+      title: 'Dostawy i przyjęcia PZ',
+      statsSlot: pulseEl
+    });
 
     const delivMeta = statusMeta('deliveries');
     const openSection = openOrders.length
       ? h(
           'section',
-          { class: 'section' },
+          { class: 'surface surface-card' },
           h(
             'div',
-            { class: 'section-head' },
+            { class: 'surface-card-head' },
             h('h2', { class: 'section-title' }, icon(delivMeta.icon, 17), 'Zamówienia gotowe do przyjęcia'),
             statusBadge('deliveries', `${openOrders.length} w drodze`)
           ),
           h(
             'div',
-            { class: 'surface' },
-            h(
-              'div',
-              { class: 'list-rows' },
-              openOrders.map((o) =>
+            { class: 'list-rows' },
+            openOrders.map((o) =>
+              h(
+                'div',
+                { class: 'list-row' },
                 h(
                   'div',
-                  { class: 'list-row' },
+                  { class: 'list-row-main' },
                   h(
                     'div',
-                    { class: 'list-row-main' },
-                    h(
-                      'div',
-                      { class: 'exp-title-row' },
-                      h('span', { class: 'list-row-title' }, `${o.order_number} · ${o.counterparty_name}`),
-                      shopTag(o.shop_name)
-                    ),
-                    h('span', { class: 'list-row-sub' }, `${(o.items || []).length} poz. · ${fmt.money(o.total_pln)} · termin ${fmt.date(o.expected_date)}`)
+                    { class: 'exp-title-row' },
+                    shopTag(o.shop_name),
+                    h('span', { class: 'list-row-title' }, `${o.order_number} · ${o.counterparty_name}`)
                   ),
-                  h(
-                    'div',
-                    { class: 'list-row-right' },
-                    h('button', { type: 'button', class: 'btn btn-primary btn-sm', onclick: () => openConfirmOrderReceiveModal(o) }, icon('check', 14), 'Przyjmij PZ')
-                  )
+                  h('span', { class: 'list-row-sub' }, `${(o.items || []).length} poz. · ${fmt.money(o.total_pln)} · termin ${fmt.date(o.expected_date)}`)
+                ),
+                h(
+                  'div',
+                  { class: 'list-row-right' },
+                  h('button', { type: 'button', class: 'btn btn-primary btn-sm', onclick: () => openConfirmOrderReceiveModal(o) }, icon('check', 14), 'Przyjmij PZ')
                 )
               )
             )

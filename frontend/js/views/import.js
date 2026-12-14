@@ -3,7 +3,7 @@ import { icon } from '../icons.js';
 import { api } from '../api.js';
 import { store, emit, navigateTo, consumeIntent, isMultiShop, selectedShops } from '../store.js';
 import { IMPORT_KIND, IMPORT_FIELDS, EVENT_STATUS, statusBadge as labelStatus } from '../labels.js';
-import { badge, statusBadge, emptyState, field, toast, toastError } from '../ui.js';
+import { badge, statusBadge, pageHeader, emptyState, field, toast, toastError } from '../ui.js';
 
 const ISSUE_META = {
   missing_sku: { label: 'Brak SKU', tone: 'warn', ic: 'alertTriangle' },
@@ -764,16 +764,12 @@ export default {
         )
       : null;
 
-    const head = h(
-      'div',
-      { class: 'page-head' },
-      h(
-        'div',
-        { class: 'page-head-main' },
-        h('h1', { class: 'page-title' }, 'Import danych'),
-        h('div', { class: 'pulse-line' }, h('span', { class: 'pulse-item' }, 'Kartoteki, paragony z kas POS i dokumenty magazynowe JPK_MAG'))
-      )
-    );
+    const head = pageHeader({
+      iconName: 'upload',
+      tone: 'neutral',
+      title: 'Import danych',
+      extra: h('div', { class: 'page-subtitle' }, 'Kartoteki, paragony z kas POS i dokumenty magazynowe JPK_MAG')
+    });
 
     paintStepper();
     paintPreview();

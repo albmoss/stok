@@ -2,7 +2,7 @@ import { h, fmt, fold } from '../dom.js';
 import { icon } from '../icons.js';
 import { api } from '../api.js';
 import { navigateTo } from '../store.js';
-import { badge, shopTag, supplierAvatar, emptyState } from '../ui.js';
+import { badge, statPill, pageHeader, shopTag, supplierAvatar, emptyState } from '../ui.js';
 import { openOrderModal } from '../modals.js';
 
 const state = {
@@ -108,10 +108,19 @@ export default {
               ),
               h(
                 'div',
-                { class: 'chip-group' },
-                s.delivery_days && badge(`Dostawy: ${s.delivery_days}${s.cutoff_hour ? ` do ${s.cutoff_hour}` : ''}`, 'accent'),
-                Number(s.min_order_pln) > 0 && badge(`Min. ${fmt.moneyWhole(s.min_order_pln)}`, 'neutral'),
-                Number(s.payment_terms_days) > 0 && badge(`Płatność ${s.payment_terms_days} dni`, 'neutral')
+                { class: 'supplier-terms-row' },
+                s.delivery_days && badge(`Dostawy: ${s.delivery_days}${s.cutoff_hour ? ` do ${s.cutoff_hour}` : ''}`, 'accent', 'truck'),
+                (Number(s.min_order_pln) > 0 || Number(s.payment_terms_days) > 0) &&
+                  h(
+                    'span',
+                    { class: 'supplier-terms-meta num' },
+                    [
+                      Number(s.min_order_pln) > 0 ? `Min. ${fmt.moneyWhole(s.min_order_pln)}` : null,
+                      Number(s.payment_terms_days) > 0 ? `Płatność ${s.payment_terms_days} dni` : null
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                  )
               ),
               h(
                 'div',
@@ -162,21 +171,23 @@ export default {
       );
     }
 
-    const head = h(
-      'div',
-      { class: 'page-head' },
-      h(
-        'div',
-        { class: 'page-head-main' },
-        h('h1', { class: 'page-title' }, 'Dostawcy i przedstawiciele'),
-        h(
-          'div',
-          { class: 'pulse-line' },
-          h('span', { class: 'pulse-item' }, h('strong', null, fmt.num(suppliers.length)), fmt.plural(suppliers.length, 'dostawca', 'dostawców', 'dostawców')),
-          h('span', { class: 'pulse-item' }, h('strong', null, fmt.num(totalReps)), fmt.plural(totalReps, 'przedstawiciel', 'przedstawicieli', 'przedstawicieli'))
-        )
-      )
-    );
+    const head = pageHeader({
+      iconName: 'users',
+      tone: 'accent',
+      title: 'Dostawcy i przedstawiciele',
+      stats: [
+        statPill({
+          iconName: 'users',
+          value: fmt.num(suppliers.length),
+          label: fmt.plural(suppliers.length, 'dostawca', 'dostawców', 'dostawców')
+        }),
+        statPill({
+          iconName: 'phone',
+          value: fmt.num(totalReps),
+          label: fmt.plural(totalReps, 'przedstawiciel', 'przedstawicieli', 'przedstawicieli')
+        })
+      ]
+    });
 
     const searchRow = h(
       'div',

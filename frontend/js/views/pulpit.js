@@ -3,7 +3,7 @@ import { icon, categoryIcon } from '../icons.js';
 import { api } from '../api.js';
 import { navigateTo, isMultiShop, selectedShops } from '../store.js';
 import { REGISTER_STATUS, statusBadge as labelStatus } from '../labels.js';
-import { statusBadge, statusMeta, shopTag, supplierAvatar, emptyState, barChart7d, salesDayDrawer } from '../ui.js';
+import { statusBadge, statusMeta, shopTag, shopNumBadge, pageHeader, supplierAvatar, emptyState, barChart7d, salesDayDrawer } from '../ui.js';
 import { openOrderModal, openConfirmOrderReceiveModal, openSaleModal, openReceiptModal, openScanDocumentModal } from '../modals.js';
 
 const state = {
@@ -142,17 +142,20 @@ export default {
       )
     );
 
-    const header = h(
-      'div',
-      { class: 'page-head' },
-      h(
-        'div',
-        { class: 'page-head-main' },
-        h('h1', { class: 'page-title' }, headingTitle),
-        h('div', { class: 'pulse-pills' }, pulsePills),
-        quickStrip
-      )
-    );
+    const titlePrefix = picked.length === 1
+      ? shopNumBadge(picked[0].id)
+      : picked.length > 1 && picked.length <= 4
+        ? h('span', { class: 'shop-num-group' }, picked.map((s) => shopNumBadge(s.id)))
+        : null;
+
+    const header = pageHeader({
+      iconName: 'dashboard',
+      tone: 'accent',
+      title: headingTitle,
+      titlePrefix,
+      stats: pulsePills,
+      extra: quickStrip
+    });
 
     const refillHelpSlot = h('div');
     const refillHelpBtn = h(

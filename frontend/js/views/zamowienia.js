@@ -3,7 +3,7 @@ import { icon } from '../icons.js';
 import { api, qs } from '../api.js';
 import { emit } from '../store.js';
 import { ORDER_STATUS, ORDER_ORIGIN, statusBadge as labelStatus } from '../labels.js';
-import { badge, statusBadge, shopTag, supplierAvatar, emptyState, confirmDialog, toast, toastError } from '../ui.js';
+import { badge, statusBadge, statPill, pageHeader, shopTag, supplierAvatar, emptyState, confirmDialog, toast, toastError } from '../ui.js';
 import { openConfirmOrderReceiveModal } from '../modals.js';
 
 const state = {
@@ -98,22 +98,35 @@ export default {
     const draftCount = orders.filter((o) => o.status === 'draft').length;
     const sentCount = orders.filter((o) => o.status === 'sent').length;
 
-    const head = h(
-      'div',
-      { class: 'page-head' },
-      h(
-        'div',
-        { class: 'page-head-main' },
-        h('h1', { class: 'page-title' }, 'Zamówienia'),
-        h(
-          'div',
-          { class: 'pulse-line' },
-          h('span', { class: 'pulse-item' }, h('strong', null, fmt.num(orders.length)), 'w widoku'),
-          draftCount > 0 && h('span', { class: 'pulse-item' }, h('strong', null, fmt.num(draftCount)), 'szkiców'),
-          sentCount > 0 && h('span', { class: 'pulse-item tone-ok' }, h('strong', null, fmt.num(sentCount)), 'wysłanych')
-        )
-      )
-    );
+    const head = pageHeader({
+      iconName: 'clipboard',
+      tone: 'violet',
+      title: 'Zamówienia',
+      stats: [
+        statPill({
+          iconName: 'clipboard',
+          value: fmt.num(orders.length),
+          label: fmt.plural(orders.length, 'zamówienie', 'zamówienia', 'zamówień'),
+          onclick: state.filter !== 'all' ? () => { state.filter = 'all'; this.render(root); } : null
+        }),
+        draftCount > 0 &&
+          statPill({
+            iconName: 'pencil',
+            value: fmt.num(draftCount),
+            label: fmt.plural(draftCount, 'szkic', 'szkice', 'szkiców'),
+            tone: 'warn',
+            onclick: () => { state.filter = state.filter === 'draft' ? 'all' : 'draft'; this.render(root); }
+          }),
+        sentCount > 0 &&
+          statPill({
+            iconName: 'truck',
+            value: fmt.num(sentCount),
+            label: fmt.plural(sentCount, 'wysłane', 'wysłane', 'wysłanych'),
+            tone: 'ok',
+            onclick: () => { state.filter = state.filter === 'sent' ? 'all' : 'sent'; this.render(root); }
+          })
+      ].filter(Boolean)
+    });
 
     const filters = [
       { k: 'all', l: 'Wszystkie' },

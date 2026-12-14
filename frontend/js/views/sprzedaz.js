@@ -3,7 +3,7 @@ import { icon } from '../icons.js';
 import { api, qs } from '../api.js';
 import { consumeIntent } from '../store.js';
 import { PAYMENT, REGISTER_STATUS, statusBadge as labelStatus } from '../labels.js';
-import { badge, shopTag, emptyState, loadingState, errorState, barChart, salesDayDrawer, paginationBar } from '../ui.js';
+import { badge, statPill, pageHeader, shopTag, emptyState, loadingState, errorState, barChart, salesDayDrawer, paginationBar } from '../ui.js';
 
 const state = {
   days: 30,
@@ -51,7 +51,7 @@ export default {
     const regRes = await api.get('/pos/registers');
     const registers = regRes?.items || [];
 
-    const pulseEl = h('div', { class: 'pulse-line' });
+    const pulseEl = h('div', { class: 'pulse-pills' });
     const regGridWrap = h('div');
     const chartWrap = h('div');
     const dayDrawerWrap = h('div');
@@ -276,9 +276,22 @@ export default {
 
         mount(
           pulseEl,
-          h('span', { class: 'pulse-item' }, h('strong', null, fmt.moneyWhole(summary.total_pln ?? 0)), state.day ? `utarg (${fmt.date(state.day)})` : `utarg (${state.days} dni)`),
-          h('span', { class: 'pulse-item' }, h('strong', null, fmt.num(summary.count ?? total)), 'paragonów'),
-          h('span', { class: 'pulse-item' }, 'śr. koszyk:', h('strong', null, fmt.money(summary.avg_basket_pln ?? 0))),
+          statPill({
+            iconName: 'trend',
+            value: fmt.moneyWhole(summary.total_pln ?? 0),
+            label: state.day ? `utarg (${fmt.date(state.day)})` : `utarg (${state.days} dni)`,
+            tone: 'accent'
+          }),
+          statPill({
+            iconName: 'receipt',
+            value: fmt.num(summary.count ?? total),
+            label: fmt.plural(summary.count ?? total, 'paragon', 'paragony', 'paragonów')
+          }),
+          statPill({
+            iconName: 'cart',
+            value: fmt.money(summary.avg_basket_pln ?? 0),
+            label: 'śr. koszyk'
+          }),
           state.day &&
             h(
               'button',
@@ -430,12 +443,13 @@ export default {
       }
     }
 
-    const head = h(
-      'div',
-      { class: 'page-head' },
-      h('div', { class: 'page-head-main' }, h('h1', { class: 'page-title' }, 'Sprzedaż i kasy POS'), pulseEl),
-      daysChips
-    );
+    const head = pageHeader({
+      iconName: 'trend',
+      tone: 'ok',
+      title: 'Sprzedaż i kasy POS',
+      statsSlot: pulseEl,
+      actions: daysChips
+    });
 
     const chartCard = h(
       'section',

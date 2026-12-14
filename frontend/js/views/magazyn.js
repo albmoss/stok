@@ -2,7 +2,7 @@ import { h, mount, fmt, debounce, toNum } from '../dom.js';
 import { icon, categoryIcon } from '../icons.js';
 import { api, qs } from '../api.js';
 import { store, consumeIntent, emit } from '../store.js';
-import { statusBadge, statusMeta, shopTag, emptyState, loadingState, errorState, stockBar, daysBadge, paginationBar, searchableSelect, toast, toastError } from '../ui.js';
+import { statusBadge, statusMeta, statPill, pageHeader, shopTag, emptyState, loadingState, errorState, stockBar, daysBadge, paginationBar, searchableSelect, toast, toastError } from '../ui.js';
 import { openProductModal, openProductSuppliersModal, openOrderModal, openMultiSupplierOrderModal, openAutoCategorizeModal, openBulkCategoryModal, openNewCategoryModal } from '../modals.js';
 
 const state = {
@@ -53,7 +53,7 @@ export default {
     let lastData = null;
     let fetchToken = 0;
 
-    const pulseEl = h('div', { class: 'pulse-line' });
+    const pulseEl = h('div', { class: 'pulse-pills' });
     const tableSurface = h('div', { class: 'surface surface-flush' });
     const bulkSlot = h('div');
 
@@ -576,23 +576,14 @@ export default {
                   null,
                   h(
                     'div',
-                    { class: 'prod-row-wrap' },
-                    h(
-                      'span',
-                      { class: ['prod-cat-tile', isUncat && 'is-uncat'], 'aria-hidden': 'true' },
-                      categoryIcon(p.category, catIcKey, 15)
-                    ),
+                    { class: 'prod-cell' },
                     h(
                       'div',
-                      { class: 'prod-cell' },
-                      h(
-                        'div',
-                        { class: 'prod-name-row' },
-                        h('span', { class: 'prod-name' }, p.name),
-                        shopTag(p.shop_name)
-                      ),
-                      subParts.length > 0 && h('span', { class: 'prod-sub' }, subParts.join(' · '))
-                    )
+                      { class: 'prod-name-row' },
+                      shopTag(p.shop_name),
+                      h('span', { class: 'prod-name' }, p.name)
+                    ),
+                    subParts.length > 0 && h('span', { class: 'prod-sub' }, subParts.join(' · '))
                   )
                 ),
                 h(
@@ -716,10 +707,28 @@ export default {
         brandPicker.setValue(state.brand);
 
         const uncat = Number(data?.uncategorized_count) || 0;
+        const totalNum = Number(data?.total ?? 0);
         mount(
           pulseEl,
-          h('span', { class: 'pulse-item' }, h('strong', null, fmt.num(data?.total ?? 0)), 'pozycji w widoku'),
-          uncat > 0 && statusBadge('uncategorized', `${fmt.num(uncat)} bez kategorii`)
+          statPill({
+            iconName: 'package',
+            value: fmt.num(totalNum),
+            label: fmt.plural(totalNum, 'pozycja', 'pozycje', 'pozycji')
+          }),
+          uncat > 0 &&
+            statPill({
+              iconName: 'tag',
+              value: fmt.num(uncat),
+              label: 'bez kategorii',
+              tone: 'warn',
+              onclick: () => {
+                state.stock_filter = state.stock_filter === 'uncategorized' ? 'all' : 'uncategorized';
+                state.page = 1;
+                paintResetBtn();
+                paintStatusChips(uncat);
+                loadList();
+              }
+            })
         );
 
         paintResetBtn();
@@ -732,11 +741,12 @@ export default {
       }
     }
 
-    const head = h(
-      'div',
-      { class: 'page-head' },
-      h('div', { class: 'page-head-main' }, h('h1', { class: 'page-title' }, 'Magazyn'), pulseEl)
-    );
+    const head = pageHeader({
+      iconName: 'package',
+      tone: 'accent',
+      title: 'Magazyn',
+      statsSlot: pulseEl
+    });
 
     const filterBar = h(
       'div',

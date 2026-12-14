@@ -2,7 +2,7 @@ import { h, fmt } from './dom.js';
 import { icon } from './icons.js';
 import { api } from './api.js';
 import { store, on, toggleTheme, syncShopState, selectedShops, isMultiShop, navigateTo } from './store.js';
-import { loadingState, errorState, toast, toastError, clearToasts } from './ui.js';
+import { loadingState, errorState, toast, toastError, clearToasts, shopNumBadge } from './ui.js';
 import { openAddHubModal, openNewShopModal, openSettingsModal } from './modals.js';
 import pulpit from './views/pulpit.js';
 import magazyn from './views/magazyn.js';
@@ -148,10 +148,16 @@ function positionShopMenu(trigger, menu) {
 function paintShops({ reopen = false } = {}) {
   const lbl = shopTriggerLabel();
   const menuId = 'shop-menu';
+  const picked = selectedShops();
+  const triggerPrefix = picked.length === 1
+    ? shopNumBadge(picked[0].id, { compact: true })
+    : picked.length > 1 && picked.length <= 3
+      ? h('span', { class: 'shop-num-group' }, picked.map((s) => shopNumBadge(s.id, { compact: true })))
+      : icon('store', 14);
   const trigger = h(
     'button',
     { type: 'button', class: ['shop-pill', isMultiShop() && 'is-multi'], popovertarget: menuId, 'aria-haspopup': 'menu' },
-    icon('store', 14),
+    triggerPrefix,
     h('span', { class: 'shop-pill-name' }, lbl.name),
     lbl.sku && h('span', { class: 'shop-pill-meta' }, lbl.sku),
     icon('chevronDown', 13)
@@ -216,7 +222,7 @@ function paintShops({ reopen = false } = {}) {
         h(
           'span',
           { class: 'menu-main' },
-          h('span', { class: 'menu-name' }, s.name),
+          h('span', { class: 'menu-name-row' }, shopNumBadge(s.id, { compact: true }), h('span', { class: 'menu-name' }, s.name)),
           h('span', { class: 'menu-sub' }, `${fmt.num(s.product_count)} SKU · ${fmt.num(s.low_stock_count)} niskich`)
         )
       );

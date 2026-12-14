@@ -1,7 +1,7 @@
 import { h, fmt, parseDate, debounce, fold } from './dom.js';
 import { icon, iconByKey, categoryIcon } from './icons.js';
 import { api, qs } from './api.js';
-import { isMultiShop } from './store.js';
+import { store, isMultiShop } from './store.js';
 import { PAYMENT } from './labels.js';
 
 export const STATUS_META = {
@@ -29,9 +29,88 @@ export function statusBadge(kind, label = null, { tone = null, size = 12 } = {})
   return h('span', { class: ['badge', `tone-${resolvedTone}`] }, meta.icon && icon(meta.icon, size), text);
 }
 
+export function shopMetaFor(shopIdOrName) {
+  const list = [...(store.shops || [])].sort((a, b) => Number(a.id) - Number(b.id));
+  if (!list.length) return null;
+  let idx = -1;
+  if (typeof shopIdOrName === 'number' || /^\d+$/.test(String(shopIdOrName ?? ''))) {
+    const idNum = Number(shopIdOrName);
+    idx = list.findIndex((s) => Number(s.id) === idNum);
+  } else if (shopIdOrName) {
+    const needle = String(shopIdOrName).trim().toLowerCase();
+    idx = list.findIndex((s) => String(s.name || '').trim().toLowerCase() === needle);
+  }
+  if (idx < 0) return null;
+  const shop = list[idx];
+  return { id: shop.id, name: shop.name, num: idx + 1, tone: idx % 5 };
+}
+
+export function shopNumBadge(shopIdOrName, { compact = false } = {}) {
+  const meta = shopMetaFor(shopIdOrName);
+  if (!meta) return null;
+  return h(
+    'span',
+    {
+      class: ['shop-num', `shop-tone-${meta.tone}`, compact && 'is-compact'],
+      title: `Sklep #${meta.num}: ${meta.name}`
+    },
+    `#${meta.num}`
+  );
+}
+
 export function shopTag(shopName) {
   if (!isMultiShop() || !shopName) return null;
+  const meta = shopMetaFor(shopName);
+  if (meta) {
+    return h(
+      'span',
+      { class: ['shop-num', `shop-tone-${meta.tone}`, 'is-compact'], title: `Sklep #${meta.num}: ${meta.name}` },
+      `#${meta.num}`
+    );
+  }
   return h('span', { class: 'shop-tag', title: shopName }, icon('store', 11), shopName);
+}
+
+export function statPill({ iconName = null, value = null, label = '', tone = null, onclick = null, title = null } = {}) {
+  const isBtn = typeof onclick === 'function';
+  const tag = isBtn ? 'button' : 'span';
+  const attrs = {
+    class: ['pulse-pill', !isBtn && 'is-static', tone && `tone-${tone}`],
+    title: title || undefined
+  };
+  if (isBtn) {
+    attrs.type = 'button';
+    attrs.onclick = onclick;
+  }
+  return h(
+    tag,
+    attrs,
+    iconName && icon(iconName, 14),
+    value != null && h('strong', null, String(value)),
+    label || null
+  );
+}
+
+export function pageHeader({ iconName, tone = 'accent', title, titlePrefix = null, stats = null, statsSlot = null, extra = null, actions = null }) {
+  const statsEl = statsSlot || (Array.isArray(stats) && stats.length ? h('div', { class: 'pulse-pills' }, stats) : null);
+  return h(
+    'div',
+    { class: 'page-head' },
+    h(
+      'div',
+      { class: 'page-head-main' },
+      h(
+        'div',
+        { class: 'page-title-row' },
+        iconName && h('span', { class: ['page-icon', `page-icon-${tone}`], 'aria-hidden': 'true' }, icon(iconName, 19)),
+        titlePrefix,
+        h('h1', { class: 'page-title' }, title)
+      ),
+      statsEl,
+      extra
+    ),
+    actions && h('div', { class: 'page-actions' }, actions)
+  );
 }
 
 export function supplierAvatar(name, seed = 0) {

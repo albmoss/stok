@@ -3,7 +3,7 @@ import { icon } from '../icons.js';
 import { api, qs } from '../api.js';
 import { consumeIntent, emit } from '../store.js';
 import { INVOICE_STATUS, INVOICE_TYPE, PAYMENT, statusBadge as labelStatus } from '../labels.js';
-import { badge, statusBadge, statusMeta, shopTag, emptyState, loadingState, errorState, paginationBar, toast, toastError } from '../ui.js';
+import { badge, statusBadge, statusMeta, statPill, pageHeader, shopTag, emptyState, loadingState, errorState, paginationBar, toast, toastError } from '../ui.js';
 import { openConfirmInvoiceReceiveModal } from '../modals.js';
 
 const state = {
@@ -34,7 +34,7 @@ export default {
       state.page = 1;
     }
 
-    const pulseEl = h('div', { class: 'pulse-line' });
+    const pulseEl = h('div', { class: 'pulse-pills' });
     const chipsWrap = h('div', { class: 'chip-group' });
     const listSlot = h('div');
     let fetchToken = 0;
@@ -142,11 +142,40 @@ export default {
           invoices.filter((i) => i.status === 'unpaid' || i.status === 'overdue').reduce((s, i) => s + (Number(i.total_gross) || 0), 0);
         const overdueCount = Number(summary?.overdue_count || 0);
 
+        const docsCount = Number(summary?.total_count ?? total);
         mount(
           pulseEl,
-          h('span', { class: 'pulse-item' }, h('strong', null, fmt.num(summary?.total_count ?? total)), 'dokumentów'),
-          unpaidGross > 0 && h('span', { class: 'pulse-item tone-warn' }, 'do zapłaty:', h('strong', null, fmt.money(unpaidGross))),
-          overdueCount > 0 && h('span', { class: 'pulse-item tone-crit' }, h('strong', null, fmt.num(overdueCount)), 'po terminie')
+          statPill({
+            iconName: 'fileText',
+            value: fmt.num(docsCount),
+            label: fmt.plural(docsCount, 'dokument', 'dokumenty', 'dokumentów')
+          }),
+          unpaidGross > 0 &&
+            statPill({
+              iconName: 'fileText',
+              value: fmt.money(unpaidGross),
+              label: 'do zapłaty',
+              tone: 'warn',
+              onclick: () => {
+                state.filter = state.filter === 'unpaid' ? 'all' : 'unpaid';
+                state.page = 1;
+                paintChips();
+                loadInvoices();
+              }
+            }),
+          overdueCount > 0 &&
+            statPill({
+              iconName: 'alertCircle',
+              value: fmt.num(overdueCount),
+              label: 'po terminie',
+              tone: 'crit',
+              onclick: () => {
+                state.filter = 'unpaid';
+                state.page = 1;
+                paintChips();
+                loadInvoices();
+              }
+            })
         );
 
         if (!invoices.length) {
@@ -320,11 +349,12 @@ export default {
       }
     }
 
-    const head = h(
-      'div',
-      { class: 'page-head' },
-      h('div', { class: 'page-head-main' }, h('h1', { class: 'page-title' }, 'Faktury i zwroty'), pulseEl)
-    );
+    const head = pageHeader({
+      iconName: 'fileText',
+      tone: 'warn',
+      title: 'Faktury i zwroty',
+      statsSlot: pulseEl
+    });
 
     const filterBar = h(
       'div',
